@@ -164,7 +164,7 @@ test('one failed heartbeat changes nothing: the link stays, and the heartbeats g
 });
 
 test('a command that comes while the second failing heartbeat is being written: it waits behind it, '
-  + 'writes nothing on the dead link, and goes once on the new link', async () => {
+  + 'writes nothing on the dead link, and goes once on the new link, as its first try', async () => {
   await withHeld(async ({
     bridge, vt, lines, links, state,
   }) => {
@@ -197,7 +197,10 @@ test('a command that comes while the second failing heartbeat is being written: 
     const tail = packet.subarray(20);
     assert.deepEqual(links[1].written.filter((data) => data.equals(head) || data.equals(tail)).map((data) => data.length),
       [20, tail.length], 'the command once, whole, on the new link');
-    assert.ok(lines.some((line) => /ABORT attempt=1\/2 firstWritten=false conn=#1/.test(line)));
-    assert.ok(lines.some((line) => /COMPLETE after retry #2/.test(line)));
+    // Before, the link gone used up the first try (ABORT attempt=1/2, then
+    // COMPLETE after retry); now it is not counted as one.
+    assert.ok(!lines.some((line) => /ABORT attempt=/.test(line)), lines.join('\n'));
+    assert.ok(lines.some((line) => /link #1 went before the first byte; on a new link, not counted as a try/.test(line)), lines.join('\n'));
+    assert.ok(lines.some((line) => /COMPLETE #2/.test(line)), lines.join('\n'));
   });
 });

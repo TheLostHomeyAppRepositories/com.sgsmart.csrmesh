@@ -972,6 +972,10 @@ test('with the real send queue and a slow link: on/off and a set point both go o
   const parts = [];
   Object.assign(bridge, {
     _ensureTxConnected: () => slowLink,
+    // A link that is up, so the look right before the first byte finds it.
+    _peripheral: {},
+    _char8003: {},
+    _char8004: {},
     _writeFragment: async (name, characteristic, data) => { parts.push(Buffer.from(data)); },
     _sleep: async () => {},
   });
@@ -1826,6 +1830,10 @@ test('with the real send queue and a slow link: the set point and the preset sha
   const parts = [];
   Object.assign(bridge, {
     _ensureTxConnected: () => slowLink,
+    // A link that is up, so the look right before the first byte finds it.
+    _peripheral: {},
+    _char8003: {},
+    _char8004: {},
     _writeFragment: async (name, characteristic, data) => { parts.push(Buffer.from(data)); },
     _sleep: async () => {},
   });

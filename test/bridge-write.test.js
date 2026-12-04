@@ -219,3 +219,139 @@ test('a command when the limit on links let go for their age is reached: it goes
   assert.deepEqual(recoveries, [500], 'one new link');
   assert.equal(bridge._ageRolls.length, 7, 'its roll counts');
 });
+
+// A bridge whose link is gone (the first goneTimes times) when the packet's
+// turn in the write lane comes, as when a failed heartbeat or a read let it
+// go while the packet waited. Every _ensureTxConnected gives a new link.
+function goneBridge(goneTimes) {
+  const made = writingBridge();
+  const { bridge } = made;
+  const chars = [bridge._char8003, bridge._char8004];
+  let links = 0;
+  bridge._ensureTxConnected = async () => {
+    links += 1;
+    bridge._connNo += 1;
+    bridge._peripheral = {};
+    [bridge._char8003, bridge._char8004] = chars;
+  };
+  const lane = bridge._inWriteLane.bind(bridge);
+  let left = goneTimes;
+  bridge._inWriteLane = (fn) => {
+    if (left > 0) {
+      left -= 1;
+      bridge._peripheral = null;
+      bridge._char8003 = null;
+      bridge._char8004 = null;
+    }
+    return lane(fn);
+  };
+  bridge._status = (...args) => made.lines.push(args.join(' '));
+  return { ...made, links: () => links };
+}
+
+test('a link gone before the first byte: the packet goes on a new link, and that is not counted as a try', async () => {
+  const { bridge, writes, lines, links } = goneBridge(1);
+  const p = packet(groupGet);
+  await bridge._sendNow(p);
+  assert.equal(links(), 2);
+  assert.deepEqual(where(writes), [['8004', 20]]);
+  assert.ok(!lines.some((line) => /ABORT/.test(line)), lines.join('\n'));
+  assert.ok(!lines.some((line) => /retry/.test(line)), 'written as the first try');
+  assert.ok(lines.some((line) => /link #2 went before the first byte; on a new link, not counted as a try/.test(line)), lines.join('\n'));
+});
+
+test('a link gone before the first byte every time: two new links not counted, then the two tries as before', async () => {
+  const { bridge, writes, lines, links } = goneBridge(10);
+  await assert.rejects(bridge._sendNow(packet(groupGet)));
+  assert.equal(links(), 4);
+  assert.deepEqual(writes, []);
+  assert.equal(lines.filter((line) => /not counted as a try/.test(line)).length, 2);
+  assert.equal(lines.filter((line) => /ABORT attempt=1\/2/.test(line)).length, 1);
+  assert.equal(lines.filter((line) => /ABORT attempt=2\/2/.test(line)).length, 1);
+});
+
+test('a written command\'s result says when the write of its last part began', async () => {
+  const { bridge } = writingBridge();
+  const realNow = Date.now;
+  let now = 5000000;
+  Date.now = () => now;
+  bridge._char8004 = { async write() { now += 400; } };
+  bridge._char8003 = { async write() { now += 100; } };
+  try {
+    const r = await bridge.send(packet(proto.gen1LevelData({
+      location: 0x5a3c, id: 0x1a2b, level: 30, tid: 7,
+    })), { key: 'gen1:1a2b', level: 30 });
+    assert.equal(r.ok, true);
+    assert.equal(r.lastPartAt, 5000100, 'after 8003 and the gap, before the 400 ms of 8004');
+    assert.equal(r.timing.writtenAt, 5000500);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('a newer link up when the packet\'s turn comes: it is not let go, and the packet goes on it, not counted as a try', async () => {
+  const { bridge, writes, lines } = writingBridge();
+  const disconnects = [];
+  bridge._disconnect = async (reason) => { disconnects.push(reason); };
+  bridge._status = (...args) => lines.push(args.join(' '));
+  // A link that is up is used as it is.
+  let connects = 0;
+  bridge._ensureTxConnected = async () => {
+    if (bridge._peripheral) return;
+    connects += 1;
+  };
+  const lane = bridge._inWriteLane.bind(bridge);
+  let once = true;
+  bridge._inWriteLane = (fn) => {
+    if (once) {
+      once = false;
+      bridge._connNo += 1; // another link came up meanwhile
+    }
+    return lane(fn);
+  };
+  await bridge._sendNow(packet(groupGet));
+  assert.deepEqual(disconnects, []);
+  assert.equal(connects, 0);
+  assert.deepEqual(where(writes), [['8004', 20]]);
+  assert.ok(lines.some((line) => /link #1 went before the first byte; on a new link, not counted as a try/.test(line)), lines.join('\n'));
+});
+
+test('a newer link up after the two new links not counted: the counted try does not let it go, and the packet goes on it', async () => {
+  const { bridge, writes, lines } = writingBridge();
+  const chars = [bridge._char8003, bridge._char8004];
+  const disconnects = [];
+  bridge._disconnect = async (reason) => {
+    disconnects.push({ reason, connNo: bridge._connNo });
+    bridge._peripheral = null;
+    bridge._char8003 = null;
+    bridge._char8004 = null;
+  };
+  bridge._status = (...args) => lines.push(args.join(' '));
+  bridge._ensureTxConnected = async () => {
+    if (bridge._peripheral) return;
+    bridge._connNo += 1;
+    bridge._peripheral = {};
+    [bridge._char8003, bridge._char8004] = chars;
+  };
+  const lane = bridge._inWriteLane.bind(bridge);
+  let turn = 0;
+  let newer = null;
+  bridge._inWriteLane = (fn) => {
+    turn += 1;
+    if (turn <= 2) {
+      // Gone, as after a failed heartbeat.
+      bridge._peripheral = null;
+      bridge._char8003 = null;
+      bridge._char8004 = null;
+    } else if (turn === 3) {
+      bridge._connNo += 1; // another link came up meanwhile
+      newer = bridge._connNo;
+    }
+    return lane(fn);
+  };
+  await bridge._sendNow(packet(groupGet));
+  assert.ok(!disconnects.some((d) => d.connNo === newer), JSON.stringify(disconnects));
+  assert.equal(bridge._connNo, newer, 'written on the newer link');
+  assert.deepEqual(where(writes), [['8004', 20]]);
+  assert.ok(lines.some((line) => /ABORT attempt=1\/2/.test(line)), 'the third time counts');
+});
