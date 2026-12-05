@@ -1926,6 +1926,14 @@ test('pairing: the limits, from the longest a send may take to connect in lib/Me
   const round = ms('CONNECT_WINDOW_MS') + ms('CONNECT_AFTER_HANGUP_TIMEOUT_MS') + ms('MAX_READY_AGE_MS');
   assert.equal(round, 54000);
   assert.ok(ms('RETRY_STRONG_AFTER_MS') < ms('CONNECT_WINDOW_MS'));
+  // The first connect in a command through a later node: on the usual path
+  // (the cached advertisement, or the one find() gave) it starts its round,
+  // and past the window it is the only connect in it, 30 + 14 = 44 s. A round
+  // that starts with a long scan, or runs for the held link, can be longer;
+  // then FF10 may be marked late, while SEARCH_LIMIT_MS holds.
+  assert.ok(ms('LATER_FIRST_CONNECT_TIMEOUT_MS') > ms('CONNECT_WINDOW_MS'));
+  assert.equal(ms('LATER_FIRST_CONNECT_TIMEOUT_MS') + ms('MAX_READY_AGE_MS'), 44000);
+  assert.ok(ms('LATER_FIRST_CONNECT_TIMEOUT_MS') + ms('MAX_READY_AGE_MS') <= round);
   const send = 3000 + round + 2 * 10000 + round + 1000; // status link, two rounds, find() and discover(), write
   assert.equal(send, 132000);
   assert.ok(FF10_WITHIN_MS >= send && FF10_WITHIN_MS <= send + 5000, `${FF10_WITHIN_MS} ms`);

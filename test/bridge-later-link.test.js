@@ -9,12 +9,18 @@
 //   packet; a read that times out, or two failed in a row, lets the link go;
 //   without 8005 on the node nothing is read, said once per node; a first
 //   generation link is not asked for it;
-// - each such link has a line when it ends: getService, the time since the
+// - each such link has a line when it ends: its connect, getService, the time since the
 //   last link to the node, when it was ready, the reads, and what it heard
 //   after it was ready from other nodes than the bridge;
 // - getService, discoverCharacteristics and the subscriptions have a limit
 //   of 12 s for every generation: one not done by then lets the link go, and
-//   its late answer is not used.
+//   its late answer is not used;
+// - the first connect in a command through a later node may take 30 s, the
+//   rest 12 s, or 20 s in the minute after a node hung up; a first
+//   generation node is as before. A connect through a later node has lines
+//   of its own: no answer in its limit, an answer after it, and Homey
+//   turning it down. A command given up says how long it waited before its
+//   first try and how many connects timed out, for every generation.
 // The node here is assumed to stop hearing the mesh 6 s after the connect,
 // unless 8005 was read from 4 s at the latest and never more than 1 s apart;
 // it still sends its own frames (assumed, not tried). Made-up values: the
@@ -59,8 +65,10 @@ const never = () => new Promise(() => {});
 // hang ('service', 'discover', 'subscribe'), lateServiceMs (getService
 // answers this late), has8005 (default true), read ('ok', 'fail', 'hang'),
 // hangAfter (with read 'hang': this many reads answer first), readMs (how
-// long a read takes, default 20) }.
-// A connect takes 1 s, a scan 10 s.
+// long a read takes, default 20), connectMs (how long the connect takes,
+// default 1000), connect ('never': it never answers; 'reject': Homey turns
+// it down after connectMs) }.
+// A scan takes 10 s.
 function home({
   node = LATER, links, dimmerCount = 0, bridgeDevice = true,
 }) {
@@ -94,7 +102,9 @@ function home({
       const link = links[Math.min(made, links.length - 1)];
       made += 1;
       connects.push(no);
-      await wait(1000);
+      if (link.connect === 'never') return never();
+      await wait(link.connectMs || 1000);
+      if (link.connect === 'reject') throw new Error('made-up connect failure');
       const connectedAt = vt.now();
       const state = {
         no, connectedAt, reads: [], readStarts: [], deaf: false, notify: null, up: true, readsAsked: 0,
@@ -323,8 +333,8 @@ test('a node that stops hearing the mesh: a link ready at 6.25 s, read from then
   assert.equal(t.states[0].deaf, true);
   assert.equal(t.states[1].deaf, false);
   const [first, second] = linkLines(t);
-  assert.match(first, /^later link #1 via @MK1A2B: getService 6\.0 s \(the first link to it since the start\), ready at 6\.\d s, up \d+\.\d s, ended by test; 8005 read \d+ \(0 failed, the first at 6\.\d s\); heard \d+ frame\(s\) from 1 sender\(s\) after it was ready, 0 from other nodes than the bridge$/);
-  assert.match(second, /^later link #2 via @MK1A2B: getService 1\.1 s \(\d+\.\d s after the last one ended\), ready at 1\.\d s, .*; heard \d+ frame\(s\) from 2 sender\(s\) after it was ready, [1-9]\d* from other nodes than the bridge, the last at \d+\.\d s$/);
+  assert.match(first, /^later link #1 via @MK1A2B: connect 1\.0 s, getService 6\.0 s \(the first link to it since the start\), ready at 6\.\d s, up \d+\.\d s, ended by test; 8005 read \d+ \(0 failed, the first at 6\.\d s\); heard \d+ frame\(s\) from 1 sender\(s\) after it was ready, 0 from other nodes than the bridge$/);
+  assert.match(second, /^later link #2 via @MK1A2B: connect 1\.0 s, getService 1\.1 s \(\d+\.\d s after the last one ended\), ready at 1\.\d s, .*; heard \d+ frame\(s\) from 2 sender\(s\) after it was ready, [1-9]\d* from other nodes than the bridge, the last at \d+\.\d s$/);
   assert.doesNotMatch(first + second, /0x1a0|4c2e/i, 'no mesh id or location id');
 });
 
@@ -447,4 +457,221 @@ test('a clock set back 60 s during a read of 8005: the next one is not put off b
     count = starts.length - at;
   });
   assert.ok(count >= 3, `${count} reads in the 3 s after`);
+});
+
+// The limit on a connect (adv.connect): 30 s for the first in a command
+// through a later node, else 12 s, or 20 s in the minute after a node hung
+// up, as before. A first generation node is as before.
+const connectLimits = (t) => t.lines
+  .map((line) => /CONN adv\.connect\(\) timed out after (\d+)ms/.exec(line))
+  .filter(Boolean)
+  .map((m) => Number(m[1]));
+const laterConnectLines = (t) => t.lines.filter((line) => line.includes('later connect via')).map((line) => line.slice(line.indexOf('later connect via')));
+
+test('a later node that answers the connect after 25 s: the command is written on that link, with no timeout', async () => {
+  const t = home({ links: [{ connectMs: 25000 }] });
+  await onClock(t, async () => {
+    const r = await send(t, 40);
+    assert.equal(r.ok, true, t.lines.join('\n'));
+  });
+  assert.deepEqual(t.connects, [1]);
+  assert.deepEqual(connectLimits(t), []);
+  assert.ok(writesOn(t, 1) >= 1, 'written on the first link');
+});
+
+// A command that links at once, and the link let go: the next command
+// starts on the cached advertisement, as after any command.
+async function linkedOnce(t) {
+  assert.equal((await send(t, 39)).ok, true, t.lines.join('\n'));
+  await t.vt.advance(2000);
+  assert.equal(t.bridge._peripheral, null, 'the link is let go');
+}
+
+test('a later node with no cached advertisement that never answers: one connect of 30 s, and given up after it', async () => {
+  const t = home({ links: [{ connect: 'never' }] });
+  let r = null;
+  await onClock(t, async () => {
+    r = await send(t, 40);
+  });
+  assert.equal(r.failed, true, t.lines.join('\n'));
+  assert.deepEqual(connectLimits(t), [30000]);
+});
+
+test('a later node that never answers the connect: 30 s for the first in the command, 12 s for the rest, and given up', async () => {
+  const t = home({ links: [{ connectMs: 1000 }, { connect: 'never' }] });
+  let r = null;
+  await onClock(t, async () => {
+    await linkedOnce(t);
+    r = await send(t, 40);
+  });
+  assert.equal(r.failed, true, t.lines.join('\n'));
+  const limits = connectLimits(t);
+  assert.equal(limits[0], 30000, limits.join(', '));
+  assert.ok(limits.length >= 2, limits.join(', '));
+  assert.ok(limits.slice(1).every((ms) => ms === 12000), limits.join(', '));
+});
+
+test('a later node in the minute after a node hung up: 30 s for the first in the command, 20 s for the rest', async () => {
+  const t = home({ links: [{ connectMs: 1000 }, { connect: 'never' }] });
+  await onClock(t, async () => {
+    await linkedOnce(t);
+    t.bridge._hangupAt = Date.now();
+    await send(t, 40);
+  });
+  const limits = connectLimits(t);
+  assert.equal(limits[0], 30000, limits.join(', '));
+  // The next within the minute after the hang-up has 20 s; one after it 12 s.
+  assert.equal(limits[1], 20000, limits.join(', '));
+});
+
+test('a first generation node: 12 s for every connect, also the first in a command, as before', async () => {
+  const t = home({ node: GEN1, dimmerCount: 1, links: [{ connect: 'never' }] });
+  await onClock(t, async () => {
+    await send(t, 40);
+  });
+  const limits = connectLimits(t);
+  assert.ok(limits.length >= 2 && limits.every((ms) => ms === 12000), limits.join(', '));
+});
+
+test('a first generation node in the minute after a node hung up: 20 s for every connect, as before', async () => {
+  const t = home({ node: GEN1, dimmerCount: 1, links: [{ connect: 'never' }] });
+  await onClock(t, async () => {
+    t.bridge._hangupAt = Date.now();
+    await send(t, 40);
+  });
+  const limits = connectLimits(t);
+  assert.ok(limits.length >= 2 && limits.every((ms) => ms === 20000), limits.join(', '));
+});
+
+test('a first generation node that answers the connect after 25 s: timed out at 12 s, as before', async () => {
+  const t = home({ node: GEN1, dimmerCount: 1, links: [{ connectMs: 25000 }, { connectMs: 1000 }] });
+  await onClock(t, async () => {
+    assert.equal((await send(t, 40)).ok, true, t.lines.join('\n'));
+  });
+  assert.deepEqual(connectLimits(t), [12000]);
+  assert.deepEqual(laterConnectLines(t), [], 'no later connect line for a first generation node');
+});
+
+test('the line of a later link says how long its connect took', async () => {
+  const t = home({ links: [{ connectMs: 14200 }] });
+  await onClock(t, async () => {
+    assert.equal((await send(t, 40)).ok, true, t.lines.join('\n'));
+    await t.bridge._disconnect('test');
+  });
+  const [line] = linkLines(t);
+  assert.match(line || '', /^later link #1 via @MK1A2B: connect 14\.2 s, getService 1\.0 s \(the first link to it since the start\), ready at /, t.lines.join('\n'));
+});
+
+test('a later connect with no answer in its limit has a line, and one answered after it says how late, also after 30 s; it is not used', async () => {
+  const t = home({ links: [{ connectMs: 1000 }, { connectMs: 35000 }, { connectMs: 17300 }, { connectMs: 1000 }] });
+  let r = null;
+  await onClock(t, async () => {
+    await linkedOnce(t);
+    r = await send(t, 40);
+    await t.vt.advance(30000);
+  });
+  const lines = laterConnectLines(t);
+  assert.ok(lines.includes('later connect via @MK1A2B: no answer in 30.0 s; let go'), lines.join('\n'));
+  assert.ok(lines.includes('later connect via @MK1A2B: answered after 35.0 s, 5.0 s after the limit; not used'), lines.join('\n'));
+  assert.ok(lines.includes('later connect via @MK1A2B: no answer in 12.0 s; let go'), lines.join('\n'));
+  assert.ok(lines.includes('later connect via @MK1A2B: answered after 17.3 s, 5.3 s after the limit; not used'), lines.join('\n'));
+  assert.ok(t.disconnects.includes(2) && t.disconnects.includes(3), `late links let go: ${t.disconnects.join(', ')}`);
+  assert.equal(r.ok, true, 'written on the link after them');
+  assert.ok(writesOn(t, 4) >= 1, 'written on link 4');
+  assert.equal(writesOn(t, 2) + writesOn(t, 3), 0, 'nothing on the late links');
+});
+
+test('a later connect Homey turns down has a line with how long it took', async () => {
+  const t = home({ links: [{ connect: 'reject', connectMs: 29800 }, { connectMs: 1000 }] });
+  await onClock(t, async () => {
+    await send(t, 40);
+  });
+  const lines = laterConnectLines(t);
+  assert.ok(lines.includes('later connect via @MK1A2B: failed after 29.8 s: made-up connect failure'), lines.join('\n'));
+});
+
+test('"CONN attempt failed" says how long the attempt took', async () => {
+  const t = home({ node: GEN1, dimmerCount: 1, links: [{ connect: 'reject', connectMs: 4000 }, { connectMs: 1000 }] });
+  await onClock(t, async () => {
+    await send(t, 40);
+  });
+  assert.ok(t.lines.some((line) => /CONN attempt failed t=\+4000ms stage=connecting: made-up connect failure/.test(line)), t.lines.filter((line) => /attempt failed/.test(line)).join('\n'));
+});
+
+test('a command given up says how long it waited before its first try and how many connects timed out, for every generation', async () => {
+  for (const [node, dimmerCount] of [[LATER, 0], [GEN1, 1]]) {
+    const t = home({ node, dimmerCount, links: [{ connect: 'never' }] });
+    let r = null;
+    await onClock(t, async () => {
+      r = await send(t, 40);
+    });
+    assert.equal(r.failed, true);
+    const line = t.lines.find((l) => /TX csr:40 given up after/.test(l)) || '';
+    const n = connectLimits(t).length;
+    assert.match(line, new RegExp(`\\(waited 0 ms before its first try, ${n} of ${n} connect attempts timed out\\)$`), line);
+  }
+});
+
+test('a clock set back 60 s during a later connect: its later connect lines say the time is unknown, never a negative or made-up one', async () => {
+  const t = home({ links: [{ connectMs: 1000 }, { connectMs: 35000 }, { connectMs: 5000 }] });
+  await onClock(t, async () => {
+    await linkedOnce(t);
+    const done = t.bridge.send(command(40), { key: 'csr:40', level: 40 });
+    await t.vt.advance(2000);
+    Date.now = () => t.vt.now() - 60000;
+    for (let i = 0; i < 600; i += 1) await t.vt.advance(250);
+    await done;
+    await t.bridge._disconnect('test');
+  });
+  const lines = laterConnectLines(t);
+  assert.ok(lines.includes('later connect via @MK1A2B: answered after an unknown time, after the limit; not used'), lines.join('\n'));
+  assert.deepEqual(lines.filter((line) => /-\d/.test(line)), [], lines.join('\n'));
+});
+
+test('a clock set back 60 s during a later connect that answers: its link line says the connect time is unknown', async () => {
+  const t = home({ links: [{ connectMs: 5000 }] });
+  await onClock(t, async () => {
+    const done = t.bridge.send(command(40), { key: 'csr:40', level: 40 });
+    await t.vt.advance(2000);
+    Date.now = () => t.vt.now() - 60000;
+    for (let i = 0; i < 200; i += 1) await t.vt.advance(250);
+    await done;
+  });
+  const [line] = linkLines(t);
+  assert.match(line || '', /^later link #1 via @MK1A2B: connect time unknown, getService /, t.lines.join('\n'));
+});
+
+test('a clock set back 60 s during a connect: "CONN attempt failed" says the time is unknown', async () => {
+  const t = home({ node: GEN1, dimmerCount: 1, links: [{ connect: 'reject', connectMs: 4000 }, { connectMs: 1000 }] });
+  await onClock(t, async () => {
+    const done = t.bridge.send(command(40), { key: 'csr:40', level: 40 });
+    await t.vt.advance(2000);
+    Date.now = () => t.vt.now() - 60000;
+    for (let i = 0; i < 200; i += 1) await t.vt.advance(250);
+    await done;
+  });
+  const failed = t.lines.filter((line) => /CONN attempt failed/.test(line));
+  assert.ok(failed.some((line) => /CONN attempt failed t=unknown stage=connecting: made-up connect failure/.test(line)), failed.join('\n'));
+});
+
+test('a command given up: the timeouts are counted apart from a connect Homey turned down, and the wait before its first try is that of a command queued behind another', async () => {
+  const t = home({ node: GEN1, dimmerCount: 1, links: [{ connect: 'reject', connectMs: 4000 }, { connect: 'never' }] });
+  const results = {};
+  await onClock(t, async () => {
+    const sends = [40, 41].map((level) => t.bridge.send(command(level), { key: `csr:${level}`, level }).then((r) => {
+      results[level] = r;
+    }));
+    for (let i = 0; i < 1200 && Object.keys(results).length < 2; i += 1) await t.vt.advance(250);
+    await Promise.all(sends);
+  });
+  assert.equal(results[40].failed, true);
+  assert.equal(results[41].failed, true);
+  const said = (level) => /\(waited (\d+) ms before its first try, (\d+) of (\d+) connect attempts timed out\)$/.exec(t.lines.find((l) => l.includes(`TX csr:${level} given up after`)) || '');
+  const first = said(40);
+  const second = said(41);
+  assert.ok(first && second, t.lines.filter((l) => /given up/.test(l)).join('\n'));
+  assert.equal(Number(first[1]), 0, 'the first command did not wait');
+  assert.equal(Number(first[2]), Number(first[3]) - 1, `one of its connects was turned down: ${first[0]}`);
+  assert.ok(Number(second[1]) > 0, `the second waited behind the first: ${second[0]}`);
+  assert.equal(Number(second[2]), Number(second[3]), second[0]);
 });
