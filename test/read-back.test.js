@@ -59,7 +59,7 @@ test('a read-back that hears no FF05 in 3 s: a line with the link it went on; no
   assert.equal(await csr.requestStatus(MESH_ID, LOC, STATUS_LISTEN_MS, { readBack: true }), true);
   assert.deepEqual(readBackLines(app), [], 'not before the 3 s are over');
   app.homey.runMs(STATUS_LISTEN_MS);
-  assert.deepEqual(readBackLines(app), ['[CSR] read-back of 0x0123: no FF05 within 3 s (link #4 via @MK1A2B, ready at 8.3 s)']);
+  assert.deepEqual(readBackLines(app), ['[CSR] read-back of 0x0123: no FF05 within 3 s after the write (link #4 via @MK1A2B, ready at 8.3 s)']);
   assert.equal(app.sent.length, 1, 'the FF04 once');
 });
 
@@ -145,7 +145,7 @@ test('a read-back whose FF04 waited to be written: an FF05 heard before it was w
   release();
   assert.equal(await asking, true);
   app.homey.runMs(STATUS_LISTEN_MS);
-  assert.deepEqual(readBackLines(app), ['[CSR] read-back of 0x0123: no FF05 within 3 s (link #4 via @MK1A2B, ready at 8.3 s)']);
+  assert.deepEqual(readBackLines(app), ['[CSR] read-back of 0x0123: no FF05 within 3 s after the write (link #4 via @MK1A2B, ready at 8.3 s)']);
 });
 
 // A dimmer in Homey whose commands go through app.bridge (networkApp).
@@ -399,4 +399,53 @@ test('"off" written after a status with a level, then one given up: the tile sho
   await tick();
   assert.equal(device.getCapabilityValue('onoff'), false);
   assert.equal(device.getCapabilityValue('dim'), 0.5, 'not the 35 kept for the next "on"');
+});
+
+test('a command replaced while its packet was still written counts as written: status 70, 40 written, 20 given up, the tile shows 40', async () => {
+  const app = networkApp();
+  const device = await dimmer(app);
+  device.applyCsrStatus({
+    location: LOC, on: true, level: 70, white: null,
+  }, 'FF05');
+  const calls = [];
+  app.bridge.send = (packet, meta) => new Promise((resolve) => calls.push({ meta, resolve }));
+  await device.setCapabilityValue('dim', 0.4);
+  device._request(40);
+  await tick();
+  await device.setCapabilityValue('dim', 0.2);
+  device._request(20);
+  await tick();
+  // The bridge: 40 is replaced, but its packet was being written, and that
+  // is done; then 20 is given up.
+  calls[0].resolve({ superseded: true });
+  await tick();
+  if (typeof calls[0].meta.onWritten === 'function') calls[0].meta.onWritten();
+  calls[1].resolve({ failed: true });
+  await tick();
+  await tick();
+  assert.deepEqual(givenUpLines(device), ['command given up; showing the last reported state again']);
+  assert.equal(device.getCapabilityValue('onoff'), true);
+  assert.equal(device.getCapabilityValue('dim'), 0.4, 'the 40 written, not the status 70');
+});
+
+test('a status of off keeps the level last known: on/70, then off, "on" without a level written, 20 given up: the tile shows on/70', async () => {
+  const app = networkApp();
+  const device = await dimmer(app);
+  device.applyCsrStatus({
+    location: LOC, on: true, level: 70, white: null,
+  }, 'FF05');
+  device.applyCsrStatus({
+    location: LOC, on: false, level: 0, white: null,
+  }, 'FF05');
+  const answers = [{ ok: true }, { failed: true }];
+  app.bridge.send = async () => answers.shift();
+  device._request('on');
+  await tick();
+  await tick();
+  await device.setCapabilityValue('dim', 0.2);
+  device._request(20);
+  await tick();
+  await tick();
+  assert.equal(device.getCapabilityValue('onoff'), true);
+  assert.equal(device.getCapabilityValue('dim'), 0.7);
 });

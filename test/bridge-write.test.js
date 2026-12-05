@@ -355,3 +355,41 @@ test('a newer link up after the two new links not counted: the counted try does 
   assert.deepEqual(where(writes), [['8004', 20]]);
   assert.ok(lines.some((line) => /ABORT attempt=1\/2/.test(line)), 'the third time counts');
 });
+
+test('a packet replaced while it was being written: its send says superseded at once, and the bridge says when it was written all the same', async () => {
+  const { bridge, writes } = writingBridge();
+  let release = null;
+  bridge._char8004 = {
+    async write(data) {
+      if (!release) await new Promise((resolve) => { release = resolve; });
+      writes.push(['8004', Buffer.from(data)]);
+    },
+  };
+  const written = [];
+  const first = bridge.send(packet(groupGet), { key: 'csr:1', level: 40, onWritten: (info) => written.push(['40', info]) });
+  for (let i = 0; i < 10 && !release; i += 1) await delay(1);
+  assert.ok(release, 'the first packet is being written');
+  const second = bridge.send(packet(groupGet), { key: 'csr:1', level: 20, onWritten: (info) => written.push(['20', info]) });
+  assert.deepEqual(await first, { superseded: true });
+  assert.deepEqual(written, [], 'not before the write is done');
+  release();
+  const r = await second;
+  assert.equal(r.ok, true);
+  assert.deepEqual(written.map(([level]) => level), ['40'], 'the replaced one, once; the current one has its own { ok }');
+  assert.ok(Number.isFinite(written[0][1].lastPartAt));
+});
+
+test('a packet replaced before its write began: no word that it was written', async () => {
+  const { bridge } = writingBridge();
+  let up = null;
+  bridge._ensureTxConnected = () => new Promise((resolve) => { up = resolve; });
+  const written = [];
+  const first = bridge.send(packet(groupGet), { key: 'csr:1', level: 40, onWritten: () => written.push('40') });
+  for (let i = 0; i < 10 && !up; i += 1) await delay(1);
+  const second = bridge.send(packet(groupGet), { key: 'csr:1', level: 20, onWritten: () => written.push('20') });
+  assert.deepEqual(await first, { superseded: true });
+  up();
+  bridge._ensureTxConnected = async () => {};
+  assert.equal((await second).ok, true);
+  assert.deepEqual(written, []);
+});

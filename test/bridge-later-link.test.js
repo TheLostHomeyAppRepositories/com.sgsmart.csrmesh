@@ -58,7 +58,8 @@ const never = () => new Promise(() => {});
 // links: per link (the last for every link after it) { serviceMs, discoverMs,
 // hang ('service', 'discover', 'subscribe'), lateServiceMs (getService
 // answers this late), has8005 (default true), read ('ok', 'fail', 'hang'),
-// hangAfter (with read 'hang': this many reads answer first) }.
+// hangAfter (with read 'hang': this many reads answer first), readMs (how
+// long a read takes, default 20) }.
 // A connect takes 1 s, a scan 10 s.
 function home({
   node = LATER, links, dimmerCount = 0, bridgeDevice = true,
@@ -96,7 +97,7 @@ function home({
       await wait(1000);
       const connectedAt = vt.now();
       const state = {
-        no, connectedAt, reads: [], deaf: false, notify: null, up: true, readsAsked: 0,
+        no, connectedAt, reads: [], readStarts: [], deaf: false, notify: null, up: true, readsAsked: 0,
       };
       states.push(state);
       // The parameters change 6 s after the connect: the node stops hearing
@@ -122,8 +123,9 @@ function home({
         },
         read: async () => {
           state.readsAsked += 1;
+          state.readStarts.push(vt.now());
           if (link.read === 'hang' && state.readsAsked > (link.hangAfter || 0)) return never();
-          await wait(20);
+          await wait(link.readMs || 20);
           if (link.read === 'fail') throw new Error('made-up read failure');
           state.reads.push(vt.now());
           ops.push({ op: 'r8005', link: no });
@@ -415,4 +417,34 @@ test('a command waiting behind a read of 8005 that lets its link go: it goes on 
   assert.deepEqual(t.lines.filter((line) => /ABORT attempt=/.test(line)), []);
   assert.ok(t.lines.some((line) => /TX#2 link #1 went before the first byte; on a new link, not counted as a try/.test(line)), t.lines.join('\n'));
   assert.ok(!t.lines.some((line) => /COMPLETE after retry/.test(line)), 'written as the first try');
+});
+
+test('a read of 8005 that takes 500 ms: the next starts at most 0.7 s after the start of the one before, counted from its start', async () => {
+  const t = home({ links: [{ serviceMs: 1000, read: 'ok', readMs: 500 }] });
+  await onClock(t, async () => {
+    assert.equal((await send(t, 40, { listenMs: 8000 })).ok, true, t.lines.join('\n'));
+    await t.vt.advance(5000);
+  });
+  const starts = t.states[0].readStarts;
+  const gaps = starts.slice(1).map((at, i) => at - starts[i]);
+  assert.ok(gaps.every((ms) => ms <= 700), gaps.join(', '));
+  assert.ok(starts.length >= 8, `${starts.length} reads`);
+  assert.ok(gaps.every((ms) => ms >= 500), 'never two at once');
+});
+
+test('a clock set back 60 s during a read of 8005: the next one is not put off by it', async () => {
+  const t = home({ links: [{ serviceMs: 1000, read: 'ok', readMs: 500 }] });
+  let count = 0;
+  await onClock(t, async () => {
+    assert.equal((await send(t, 40, { listenMs: 8000 })).ok, true, t.lines.join('\n'));
+    const starts = t.states[0].readStarts;
+    const before = starts.length;
+    for (let i = 0; i < 20 && starts.length === before; i += 1) await t.vt.advance(50);
+    await t.vt.advance(100); // in the middle of that read
+    Date.now = () => t.vt.now() - 60000;
+    const at = starts.length;
+    await t.vt.advance(3000);
+    count = starts.length - at;
+  });
+  assert.ok(count >= 3, `${count} reads in the 3 s after`);
 });
