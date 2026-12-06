@@ -675,3 +675,42 @@ test('a command given up: the timeouts are counted apart from a connect Homey tu
   assert.ok(Number(second[1]) > 0, `the second waited behind the first: ${second[0]}`);
   assert.equal(Number(second[2]), Number(second[3]), second[0]);
 });
+
+// A round the TX queue did not start (the held link, a status link) that
+// connects while a command waits: its connects have 12 s, or 20 s in the
+// minute after a node hung up, as before, and the command's own first
+// connect still has 30 s. The command's "N of M" counts only its own
+// connects. The first link of that round answers and then fails, so the
+// round tries the node once more while the command waits.
+async function roundWhileCommandWaits(purpose) {
+  const t = home({ links: [{ hang: 'service' }, { connect: 'never' }] });
+  let r = null;
+  await onClock(t, async () => {
+    const round = t.bridge._ensureConnected({
+      fastPreferred: true, pinPreferred: true, singleRound: true, needNotifications: true, purpose,
+    }).catch(() => {});
+    await t.vt.advance(2000);
+    const done = t.bridge.send(command(40), { key: 'csr:40', level: 40 }).then((x) => {
+      r = x;
+    });
+    for (let i = 0; i < 800 && r === null; i += 1) await t.vt.advance(250);
+    await round;
+    await done;
+  });
+  return { t, r };
+}
+
+for (const purpose of ['held', 'status']) {
+  test(`a ${purpose} link that connects while a command waits: 12 s for its connect, 30 s still for the command's first, and "N of M" counts only the command's own`, async () => {
+    const { t, r } = await roundWhileCommandWaits(purpose);
+    const limits = connectLimits(t);
+    assert.equal(limits[0], 12000, `the ${purpose} round's second connect: ${limits.join(', ')}`);
+    assert.equal(limits[1], 30000, `the command's first own connect: ${limits.join(', ')}`);
+    assert.equal(r.failed, true);
+    const line = t.lines.find((l) => l.includes('TX csr:40 given up after')) || '';
+    const said = /, (\d+) of (\d+) connect attempts timed out\)$/.exec(line);
+    assert.ok(said, line);
+    const own = t.connects.length - 2;
+    assert.deepEqual([Number(said[1]), Number(said[2])], [own, own], line);
+  });
+}
