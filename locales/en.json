@@ -137,9 +137,9 @@
       "label": "Keep SG LEDDim Gen1 connected",
       "hint": "Enable for faster response. If you have only one Gen1 device, the SG app on your phone cannot reach it while this setting is on."
     },
-    "laterKeepConnected": {
+    "holdLaterBridge": {
       "label": "Keep SG LEDDim Gen2 to 4 connected (test)",
-      "hint": "Holds the link through the strongest device and asks one device every 4 seconds. For testing only: more Bluetooth traffic, and the SG app on your phone cannot reach that device while this is on."
+      "hint": "Faster response, and changes made at the switch show at once. Being tested. While this is on, your phone cannot connect to the device Homey is connected to."
     },
     "sg3KeepConnected": {
       "label": "Keep SG Smart 3.0 connected",

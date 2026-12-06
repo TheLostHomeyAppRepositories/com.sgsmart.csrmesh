@@ -137,9 +137,9 @@
       "label": "Hold SG LEDDim Gen1 tilkoblet",
       "hint": "Slå på for raskere respons. Har du bare én Gen1-enhet, får ikke SG-appen på telefonen kontakt med den så lenge innstillingen er på."
     },
-    "laterKeepConnected": {
+    "holdLaterBridge": {
       "label": "Hold SG LEDDim Gen2 til 4 tilkoblet (test)",
-      "hint": "Holder lenken gjennom den sterkeste enheten og spør én enhet hvert 4. sekund. Bare for testing: mer Bluetooth-trafikk, og SG-appen på telefonen når ikke den enheten mens dette er på."
+      "hint": "Raskere svar, og endringer fra bryteren vises med en gang. Under utprøving. Mens dette er på, kan ikke telefonen koble seg til den enheten Homey er koblet til."
     },
     "sg3KeepConnected": {
       "label": "Hold SG Smart 3.0 tilkoblet",

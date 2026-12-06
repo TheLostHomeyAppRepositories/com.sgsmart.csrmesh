@@ -33,9 +33,6 @@ const LATER_NOT_HEARD_MS = 30 * 60 * 1000;
 const OWN_ADDRESS = 0x8000;
 // "Show log" on the settings page shows this many of the latest lines.
 const LOG_VIEW_LINES = 500;
-// While the held link through a later node asks every few seconds, a status
-// line the same as a device's last is logged again only after this long.
-const SAME_STATUS_LOG_MS = 10 * 60 * 1000;
 // A scan in the queue (bleDiscover) waits for the one before it at most this
 // long: Homey's scan takes about 10 s, and one that never ends must not hold
 // the next ones for good.
@@ -82,7 +79,7 @@ class SGSmartApp extends Homey.App {
     // and "Keep SG Smart 3.0 connected" take effect at once, without a
     // restart.
     this.homey.settings.on('set', (key) => {
-      if (key === 'keepConnected' || key === 'laterKeepConnected') this.bridge.applyMode();
+      if (key === 'keepConnected' || key === 'holdLaterBridge') this.bridge.applyMode();
       if (key === 'sg3KeepConnected' && this._sg3) this._sg3.applyMode();
     });
 
@@ -192,56 +189,36 @@ class SGSmartApp extends Homey.App {
     }, 2000);
   }
 
-  // The box for "Keep SG LEDDim Gen2 to 4 connected (test)" is not shown any
-  // more (laterKeepConnectedShown false): the switch is no longer in effect
-  // (lib/MeshBridge.js, laterHeld).
+  // The box for "Keep SG LEDDim Gen2 to 4 connected (test)" is shown with a
+  // device after the first generation and no first generation dimmer
+  // (holdLaterBridgeShown).
   _setLaterShown() {
-    this.homey.settings.set('laterKeepConnectedShown', false);
+    this.homey.settings.set('holdLaterBridgeShown', this.dimmerCount() === 0 && this.laterCount() > 0);
   }
 
-  // "Keep SG LEDDim Gen2 to 4 connected (test)": the held link's FF04 every
-  // few seconds (MeshBridge), always to the same one of our devices after
-  // the first generation that has a location id: a light before a
-  // thermostat, then the lowest mesh id. So a frame from any other device is
-  // unasked, and the log shows whether they send status of their own. Quiet
-  // in the log; the device says once that it is the one asked. False with
-  // none to ask.
-  async heldAsk() {
-    const device = this._devices()
-      .filter((d) => typeof d.getCsrMeshId === 'function' && d.getCsrLocationId() !== null)
+  // "Keep SG LEDDim Gen2 to 4 connected (test)": the check of whether the
+  // held link hears other nodes (MeshBridge, _checkLaterHearing). One FF04,
+  // quiet in the log, to one of our devices after the first generation that
+  // has a location id and is not the bridge (avoid, its mesh id): a light
+  // before a thermostat, then the lowest mesh id; skip (the one that did not
+  // answer the check before) only when there is no other. Its mesh id, or
+  // null with none to ask; an error when the FF04 was not written.
+  async heldCheck(avoid, skip = null) {
+    const devices = this._devices()
+      .filter((d) => typeof d.getCsrMeshId === 'function' && d.getCsrLocationId() !== null && d.getCsrMeshId() !== avoid)
       .sort((a, b) => (typeof b.applyCsrStatus === 'function') - (typeof a.applyCsrStatus === 'function')
-        || a.getCsrMeshId() - b.getCsrMeshId())[0];
-    if (!device) return false;
-    if (this._heldAskTo !== device) {
-      this._heldAskTo = device;
-      device.log(`asked for its status every ${MeshBridge.HELD_ASK_MS / 1000} s while the link is held through a later node`);
-    }
-    return this.csr.requestStatus(device.getCsrMeshId(), device.getCsrLocationId(), STATUS_LISTEN_MS, { quiet: true });
+        || a.getCsrMeshId() - b.getCsrMeshId());
+    const device = devices.find((d) => d.getCsrMeshId() !== skip) || devices[0];
+    if (!device) return null;
+    const meshId = device.getCsrMeshId();
+    const written = await this.csr.requestStatus(meshId, device.getCsrLocationId(), STATUS_LISTEN_MS, { quiet: true });
+    if (!written) throw new Error(`the FF04 to 0x${meshId.toString(16).padStart(4, '0')} was not written`);
+    return meshId;
   }
 
-  // "Keep SG LEDDim Gen2 to 4 connected (test)" is on and in effect
-  // (MeshBridge).
-  laterHeld() {
-    return !!this.bridge && this.bridge.laterHeld();
-  }
-
-  // A device's status line: while laterHeld, one the same as the device's
-  // last is logged again only after SAME_STATUS_LOG_MS, as the device asked
-  // answers every few seconds; otherwise every one, as before.
+  // A device's status line.
   logStatus(device, text) {
-    if (this.laterHeld()) {
-      if (!this._statusLines) this._statusLines = new WeakMap();
-      const last = this._statusLines.get(device);
-      if (last && last.text === text && Date.now() - last.at < SAME_STATUS_LOG_MS) return;
-      this._statusLines.set(device, { text, at: Date.now() });
-    }
     device.log(text);
-  }
-
-  // The frames counted since a bucket ('link' or 'minute') was last taken,
-  // as a part of a line (lib/CsrNetwork.js); the bucket starts again.
-  frameCountsText(bucket) {
-    return CsrNetwork.frameCountsText(this.csr.takeFrameCounts(bucket));
   }
 
   // A dimmer was paired: its first status now, not at the next change or the

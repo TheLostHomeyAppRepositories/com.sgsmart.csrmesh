@@ -465,7 +465,7 @@ test('the settings page follows Homey\'s form pattern: every section a titled fi
   // The three keep-connected boxes sit one level in, each in its own box that
   // the page shows or hides (below).
   for (const [id, key, indent] of [['keepConnected', 'settings.keepConnected.label', '  '],
-    ['sg3KeepConnected', 'settings.sg3KeepConnected.label', '  '], ['laterKeepConnected', 'settings.laterKeepConnected.label', '  '],
+    ['sg3KeepConnected', 'settings.sg3KeepConnected.label', '  '], ['holdLaterBridge', 'settings.holdLaterBridge.label', '  '],
     ['debugLogging', 'settings.troubleshooting.debug', '']]) {
     assert.ok(page.includes(`<label class="homey-form-checkbox">\n`
       + `${indent}      <input class="homey-form-checkbox-input" id="${id}" type="checkbox">\n`
@@ -514,7 +514,7 @@ test('the settings page follows Homey\'s form pattern: every section a titled fi
   for (const [box, id, hint, shown, variable] of [
     ['keepConnectedBox', 'keepConnected', 'settings.keepConnected.hint', 'keepConnectedShown', 'shown'],
     ['sg3KeepConnectedBox', 'sg3KeepConnected', 'settings.sg3KeepConnected.hint', 'sg3KeepConnectedShown', 'sg3Shown'],
-    ['laterKeepConnectedBox', 'laterKeepConnected', 'settings.laterKeepConnected.hint', 'laterKeepConnectedShown', 'laterShown']]) {
+    ['holdLaterBridgeBox', 'holdLaterBridge', 'settings.holdLaterBridge.hint', 'holdLaterBridgeShown', 'laterShown']]) {
     const start = page.indexOf(`<div id="${box}" hidden>`);
     assert.ok(start > 0, box);
     const inside = page.slice(start, page.indexOf('</div>', start));
@@ -522,7 +522,7 @@ test('the settings page follows Homey\'s form pattern: every section a titled fi
     assert.ok(page.includes(`get('${shown}')`), shown);
     assert.ok(page.includes(`${box}.hidden = ${variable} !== true;`), box);
   }
-  assert.equal((page.match(/data-i18n="settings\.(?:sg3K|laterK|k)eepConnected\.hint"/g) || []).length, 3, 'one text per box, not one per number');
+  assert.equal((page.match(/data-i18n="settings\.(?:sg3KeepConnected|holdLaterBridge|keepConnected)\.hint"/g) || []).length, 3, 'one text per box, not one per number');
 });
 
 // On my.homey.app a lookup by data-i18n found nothing, and the settings page
