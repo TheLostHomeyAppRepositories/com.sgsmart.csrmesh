@@ -103,17 +103,19 @@ test('with first generation dimmers, the Gen2 to 4 setting changes nothing: the 
 
 // A bridge in a home without first generation dimmers (or with one, gen1)
 // and the setting on. links: per connect (the last for every one after it)
-// { readyMs (from the connect, default 2000), bridgeId (the bridge's mesh id
-// when it is a device here, default BRIDGE_ID; null when it is not),
-// bridgeNamed (whether the bridge's name is known, default true) }. here:
-// the mesh ids of the devices in Homey.
+// { readyMs (from the connect, default 2000), bridgeNamed (whether the
+// bridge's name, @MK1A2B, is known, default true), uuid (the node the link
+// goes through, default none) }. here: the mesh ids of
+// the devices in Homey other than the bridge. bridge: whether the bridge is
+// a device in Homey (BRIDGE_ID, by its name), default true; app.bridgePaired
+// changes it while a link is held.
 // ask: what app.heldCheck answers, default the mesh id it was given to
 // avoid swapped for OTHER_ID (a device to ask); null: none to ask.
 // skip: a device that did not answer the check before (asked another when
 // there is one). reads: 8005 is read on each link (_startParamReads).
 function home({
   links = [{}], gen1 = false, ask = (avoid, skip) => (avoid === OTHER_ID || skip === OTHER_ID ? PILL_ID : OTHER_ID),
-  reads = false, here = [],
+  reads = false, here = [], bridge: bridgePaired = true,
 } = {}) {
   const vt = fake.virtualTimers();
   const lines = [];
@@ -124,18 +126,25 @@ function home({
   const app = {
     log: (...args) => lines.push(args.join(' ')),
     error: (...args) => lines.push(args.join(' ')),
-    _devices: () => here.map((id) => ({ getCsrMeshId: () => id })),
-    dimmerCount: () => (gen1 || app.gen1Added ? 1 : 0),
+    _devices: () => [
+      ...here.map((id) => ({ getCsrMeshId: () => id, getData: () => ({ id: `@MK${id.toString(16).toUpperCase()}` }) })),
+      ...(app.bridgePaired ? [{ getCsrMeshId: () => BRIDGE_ID, getData: () => ({ id: '@MK1A2B' }) }] : []),
+    ],
+    // gen1Added: true or the number of first generation dimmers added.
+    dimmerCount: () => (gen1 ? 1 : 0) + Number(app.gen1Added || 0),
     laterCount: () => 2,
     heldCheck: async (avoid, skip) => {
       asked.push({ avoid, skip, at: vt.now() });
       return ask(avoid, skip);
     },
   };
+  app.bridgePaired = bridgePaired;
   app.homey = fake.fakeHomey(app, { ...vt });
   app.homey.settings.set('holdLaterBridge', true);
   if (gen1) app.homey.settings.set('keepConnected', true);
   const bridge = new MeshBridge(app);
+  // A packet's write to 8004 waits while writes are held (sendPath).
+  const writes = { hold: false, waiting: [] };
   let made = 0;
   const connectOptions = [];
   bridge._ensureConnected = async (options = {}) => {
@@ -146,8 +155,11 @@ function home({
     bridge._connNo += 1;
     bridge._connStartedAt = Date.now();
     bridge._peripheral = { disconnect: async () => {} };
-    bridge._char8003 = {};
-    bridge._char8004 = {};
+    bridge._linkedUuid = link.uuid || null;
+    bridge._char8003 = { write: async () => {} };
+    bridge._char8004 = {
+      write: () => (writes.hold ? waitAt(writes) : Promise.resolve()),
+    };
     bridge._notifySubscribed = true;
     // Through a first generation node while a first generation dimmer is
     // here, unless the link is through a later node (later).
@@ -170,8 +182,7 @@ function home({
       senders: new Set(),
       others: 0,
       othersLastAt: null,
-      bridgeId: link.bridgeId === undefined ? BRIDGE_ID : link.bridgeId,
-      bridgeNamed: link.bridgeNamed === undefined ? true : link.bridgeNamed,
+      bridgeName: link.bridgeNamed === false ? null : '@MK1A2B',
     };
     if (reads) {
       bridge._char8005 = { read: async () => {} };
@@ -182,6 +193,7 @@ function home({
   bridge._disconnect = async (reason) => {
     reasons.push(reason);
     bridge._peripheral = null;
+    bridge._linkedUuid = null;
     bridge._char8003 = null;
     bridge._char8004 = null;
     bridge._notifySubscribed = false;
@@ -190,8 +202,15 @@ function home({
   bridge._discover = async () => [];
   bridge._startHeartbeat = (connNo) => heartbeats.push(connNo);
   return {
-    bridge, app, vt, lines, asked, reasons, polls, heartbeats, connects: () => made, connectOptions,
+    bridge, app, vt, lines, asked, reasons, polls, heartbeats, connects: () => made, connectOptions, writes,
   };
+}
+
+// Waits at a gate ({ hold, waiting }) until it is released.
+function waitAt(gate) {
+  return new Promise((resolve) => {
+    gate.waiting.push(resolve);
+  });
 }
 
 async function onClock(t, fn) {
@@ -303,7 +322,7 @@ test('a frame from another node within 30 s: no FF04, and 30 s counted from it',
 });
 
 test('the bridge\'s name not known: one sender only is taken as the bridge and not asked; two senders hear the mesh', async () => {
-  const one = home({ links: [{ bridgeId: null, bridgeNamed: false }] });
+  const one = home({ links: [{ bridgeNamed: false }] });
   await onClock(one, async () => {
     one.bridge.applyMode();
     await one.vt.advance(5000);
@@ -312,7 +331,7 @@ test('the bridge\'s name not known: one sender only is taken as the bridge and n
   });
   assert.equal(one.asked.length, 1, 'one sender: checked');
   assert.equal(one.asked[0].avoid, 0x3c3c, 'that sender is the bridge');
-  const two = home({ links: [{ bridgeId: null, bridgeNamed: false }] });
+  const two = home({ links: [{ bridgeNamed: false }] });
   await onClock(two, async () => {
     two.bridge.applyMode();
     await two.vt.advance(5000);
@@ -324,7 +343,7 @@ test('the bridge\'s name not known: one sender only is taken as the bridge and n
 });
 
 test('the bridge\'s name not known and the bridge not heard: the answer of the device asked is not taken as the bridge, and the link is kept', async () => {
-  const t = home({ links: [{ bridgeId: null, bridgeNamed: false }] });
+  const t = home({ links: [{ bridgeNamed: false }] });
   await onClock(t, async () => {
     t.bridge.applyMode();
     await t.vt.advance(31500);
@@ -337,16 +356,16 @@ test('the bridge\'s name not known and the bridge not heard: the answer of the d
   assert.deepEqual(t.reasons, [], 'it answered: kept');
 });
 
-test('no device here other than the bridge to ask: the link is kept without the check, said once per link', async () => {
+test('no device here other than the bridge to ask: the link is kept, a device is asked for again every 30 s, said once per link', async () => {
   const t = home({ ask: () => null });
   await onClock(t, async () => {
     t.bridge.applyMode();
     await t.vt.advance(95000);
   });
   assert.deepEqual(t.reasons, []);
-  assert.equal(t.asked.length, 1, 'asked for one once, not again on the same link');
+  assert.equal(t.asked.length, 3, 'asked for one again every 30 s');
   assert.deepEqual(status(t, /no device here other than the bridge/).map((line) => line.slice(line.indexOf('held'))),
-    ['held later link #1 via @MK1A2B: nothing from other nodes for 30 s, and no device here other than the bridge to ask; kept without the check']);
+    ['held later link #1 via @MK1A2B: nothing from other nodes for 30 s, and no device here other than the bridge to ask; kept, asked again every 30 s']);
 });
 
 test('a held later link a command opened, not the held tick: watched all the same', async () => {
@@ -458,7 +477,7 @@ test('deaf links later than now (a clock set back) do not count', () => {
 });
 
 test('the bridge\'s name not known and the bridge not heard: a frame from another sender than the device asked is not its answer', async () => {
-  const t = home({ links: [{ bridgeId: null, bridgeNamed: false }] });
+  const t = home({ links: [{ bridgeNamed: false }] });
   await onClock(t, async () => {
     t.bridge.applyMode();
     await t.vt.advance(31500);
@@ -471,7 +490,7 @@ test('the bridge\'s name not known and the bridge not heard: a frame from anothe
 });
 
 test('the bridge\'s name not known and the bridge not heard: frames from two senders within 3 s are an answer', async () => {
-  const t = home({ links: [{ bridgeId: null, bridgeNamed: false }] });
+  const t = home({ links: [{ bridgeNamed: false }] });
   await onClock(t, async () => {
     t.bridge.applyMode();
     await t.vt.advance(32500);
@@ -535,23 +554,8 @@ test('a clock set back while the check listens: an answer is still an answer', a
   assert.deepEqual(t.reasons, []);
 });
 
-test('a held later link a command opened, ready late, is not let go while it listens for an answer', async () => {
-  const t = home({ links: [{}, { readyMs: 7400 }, {}] });
-  await onClock(t, async () => {
-    t.bridge.applyMode();
-    await t.vt.advance(1500);
-    await t.bridge._disconnect('remote-hangup');
-    await t.bridge._ensureConnected();
-    t.bridge._listenUntil = Date.now() + 3000; // a request was written on it
-    await t.vt.advance(2000);
-    assert.deepEqual(t.reasons, ['remote-hangup'], 'not while it listens');
-    await t.vt.advance(2500);
-  });
-  assert.deepEqual(t.reasons, ['remote-hangup', 'held-later-ready-late']);
-});
-
 test('the bridge\'s name known and no device here has it: every device here is another node, and one sender is not taken as the bridge', async () => {
-  const t = home({ links: [{ bridgeId: null }], here: [OTHER_ID, PILL_ID] });
+  const t = home({ bridge: false, here: [OTHER_ID, PILL_ID] });
   await onClock(t, async () => {
     t.bridge.applyMode();
     for (let i = 0; i < 4; i += 1) {
@@ -566,7 +570,7 @@ test('the bridge\'s name known and no device here has it: every device here is a
 });
 
 test('the bridge\'s name known and no device here has it: a sender that is not a device here is not another node; the check avoids none', async () => {
-  const t = home({ links: [{ bridgeId: null }], here: [OTHER_ID, PILL_ID] });
+  const t = home({ bridge: false, here: [OTHER_ID, PILL_ID] });
   await onClock(t, async () => {
     t.bridge.applyMode();
     await t.vt.advance(5000);
@@ -578,7 +582,7 @@ test('the bridge\'s name known and no device here has it: a sender that is not a
 });
 
 test('the bridge\'s name not known: the minute line says the count from other nodes is unknown', async () => {
-  const t = home({ links: [{ bridgeId: null, bridgeNamed: false }] });
+  const t = home({ links: [{ bridgeNamed: false }] });
   await onClock(t, async () => {
     t.bridge.applyMode();
     for (let i = 0; i < 3; i += 1) {
@@ -593,7 +597,7 @@ test('the bridge\'s name not known: the minute line says the count from other no
 
 test('the bridge\'s name known and no device here has it: an answer from a device here keeps the link; a frame from a sender that is not a device here does not', async () => {
   for (const [src, kept] of [[PILL_ID, true], [0x3c3c, false]]) {
-    const t = home({ links: [{ bridgeId: null }], here: [OTHER_ID, PILL_ID] });
+    const t = home({ bridge: false, here: [OTHER_ID, PILL_ID] });
     await onClock(t, async () => {
       t.bridge.applyMode();
       await t.vt.advance(31500);
@@ -606,20 +610,20 @@ test('the bridge\'s name known and no device here has it: an answer from a devic
   }
 });
 
-test('no device to ask when the bridge is not known by name as a device here: not "no one to ask"; tried again in 30 s', async () => {
-  for (const link of [{ bridgeId: null }, { bridgeId: null, bridgeNamed: false }]) {
-    const t = home({ links: [link], ask: () => null });
+test('no device to ask when the bridge is not known by name as a device here: a device is asked for again every 30 s, said once per link', async () => {
+  for (const named of [true, false]) {
+    const t = home({ bridge: false, links: [{ bridgeNamed: named }], ask: () => null });
     await onClock(t, async () => {
       t.bridge.applyMode();
       await t.vt.advance(5000);
       t.bridge._noteLinkFrame(0x3c3c);
       await t.vt.advance(28000);
       assert.equal(t.asked.length, 1);
-      await t.vt.advance(31000);
+      await t.vt.advance(62000);
     });
-    assert.equal(t.asked.length, 2, `tried again (${link.bridgeNamed === false ? 'name not known' : 'not a device here'})`);
+    assert.equal(t.asked.length, 3, `asked again (${named ? 'not a device here' : 'name not known'})`);
     assert.deepEqual(status(t, /no device here other than the bridge/), []);
-    assert.equal(status(t, /no device to ask; tried again in 30 s$/).length >= 1, true, t.lines.join('\n'));
+    assert.equal(status(t, /and no device to ask; kept, asked again every 30 s$/).length, 1, t.lines.join('\n'));
   }
 });
 
@@ -641,41 +645,6 @@ function holdLane(t) {
     await t.vt.advance(10);
   };
 }
-
-test('a command listening for its answer when the check\'s 3 s are over: the check decides nothing, and starts again after 30 s', async () => {
-  const t = home();
-  await onClock(t, async () => {
-    t.bridge.applyMode();
-    await t.vt.advance(31500);
-    assert.equal(t.asked.length, 1);
-    await t.vt.advance(500);
-    t.bridge._listenUntil = Date.now() + 5000; // a command written meanwhile
-    await t.vt.advance(3000);
-    assert.deepEqual(t.reasons, [], 'the link is kept');
-    await t.vt.advance(27000);
-    assert.equal(t.asked.length, 1, 'not again within 30 s');
-    await t.vt.advance(5000);
-  });
-  assert.equal(t.asked.length, 2);
-  assert.equal(status(t, /a command waits for its answer; the check decides nothing; tried again in 30 s$/).length, 1, t.lines.join('\n'));
-});
-
-test('the check\'s own FF04 listening for its answer is not taken as a command waiting: a deaf link is let go', async () => {
-  let t;
-  t = home({
-    ask: (avoid) => {
-      // Its own FF04 is written through the queue and listens about as
-      // long as the check; Homey's timers and clock may differ by 1 ms.
-      t.bridge._listenUntil = Date.now() + 3001;
-      return avoid === OTHER_ID ? PILL_ID : OTHER_ID;
-    },
-  });
-  await onClock(t, async () => {
-    t.bridge.applyMode();
-    await t.vt.advance(35500);
-  });
-  assert.deepEqual(t.reasons, ['held-later-deaf']);
-});
 
 test('turned off and on while the 6th deaf link waits in the write lane: the new round is not given up', async () => {
   const t = home();
@@ -780,40 +749,6 @@ test('the first generation dimmer deleted while its link is held: kept with the 
   assert.equal(t.asked.length, 1, 'the later link is checked');
 });
 
-// Writes go on as Homey's; the 8004 write of the next send is held until
-// the returned function is called.
-function realSend(t) {
-  let release = null;
-  t.app.getNetworkKey = () => Buffer.alloc(16);
-  t.app.nextSeq = () => 1;
-  t.bridge._ensureTxConnected = async () => {};
-  t.bridge._preemptStatusForTx = async () => {};
-  t.bridge._sleep = async () => {};
-  t.bridge._char8003 = { write: async () => {} };
-  t.bridge._char8004 = { write: () => new Promise((resolve) => { release = resolve; }) };
-  return () => release;
-}
-
-test('a request sent while the check listens, still being written when the 3 s are over: the check decides nothing, and the link is kept', async () => {
-  const t = home();
-  await onClock(t, async () => {
-    t.bridge.applyMode();
-    await t.vt.advance(31500);
-    assert.equal(t.asked.length, 1);
-    const held = realSend(t);
-    const sending = t.bridge.send(Buffer.alloc(30), { key: 'csr:status:9', listenMs: 3000 });
-    await t.vt.advance(3500);
-    assert.ok(held(), 'the write is in progress when the 3 s are over');
-    held()();
-    await sending.catch(() => {});
-    await t.vt.advance(10);
-    assert.deepEqual(t.reasons, []);
-    await t.vt.advance(31000);
-  });
-  assert.equal(status(t, /a command is queued or written; the check decides nothing; tried again in 30 s$/).length, 1, t.lines.join('\n'));
-  assert.equal(t.asked.length, 2, 'checked again after 30 s');
-});
-
 test('turned off and on while the 6th deaf link is being let go: the new round is not given up', async () => {
   const t = home();
   await onClock(t, async () => {
@@ -851,6 +786,29 @@ test('a first generation dimmer added while the held link through a later node i
   assert.equal(t.bridge._viaLater, false);
 });
 
+test('a first generation dimmer added before the held link through a later node is up, and the connect stores its node: let go once it is up, and the stored node is forgotten', async () => {
+  let t;
+  // A connect that ends well stores its node as the bridge.
+  const stores = () => {
+    t.bridge._preferredUuid = 'made-up-later-node';
+    t.bridge._storedUuid = 'made-up-later-node';
+    t.app.homey.settings.set('bridgeUuid', 'made-up-later-node');
+  };
+  t = home({
+    links: [{
+      later: true, uuid: 'made-up-later-node', before: () => toGen1(t), during: stores,
+    }, {}],
+  });
+  await onClock(t, async () => {
+    t.bridge.applyMode();
+    await t.vt.advance(3000);
+  });
+  assert.deepEqual(t.reasons, ['held-first-generation']);
+  assert.equal(t.app.homey.settings.get('bridgeUuid'), null, 'the stored later node is forgotten');
+  assert.equal(t.bridge._preferredUuid, null);
+  assert.equal(t.bridge._viaLater, false, 'the next link is through a first generation node');
+});
+
 test('a first generation home with the Gen2 to 4 setting off: "Keep dimmers connected" turned off and on while a held link through a later node connects; the stored bridge stays and the link is kept', async () => {
   let t;
   const toggle = () => {
@@ -876,24 +834,24 @@ test('a first generation home with the Gen2 to 4 setting off: "Keep dimmers conn
   assert.equal(t.bridge._preferredUuid, 'made-up-gen1-node');
 });
 
-test('a device added while the link is kept without the check: the check starts again', async () => {
+test('a device added while there was none to ask: asked at the next check, 30 s after the one before, and the link is checked as any other', async () => {
   let none = true;
   const t = home({ ask: (avoid) => (none ? null : (avoid === OTHER_ID ? PILL_ID : OTHER_ID)) });
   await onClock(t, async () => {
     t.bridge.applyMode();
     await t.vt.advance(31500);
     assert.equal(t.asked.length, 1);
-    await t.vt.advance(5000);
-    none = false;
-    t.bridge.applyMode(); // a device was added
-    await t.vt.advance(1500);
+    none = false; // a device was added
+    await t.vt.advance(30000);
+    assert.equal(t.asked.length, 2);
+    await t.vt.advance(3500);
   });
-  assert.equal(t.asked.length, 2);
+  assert.deepEqual(t.reasons, ['held-later-deaf']);
 });
 
 test('a device added while the link is held: it counts as another node from then', async () => {
   const here = [OTHER_ID];
-  const t = home({ links: [{ bridgeId: null }], here });
+  const t = home({ bridge: false, here });
   await onClock(t, async () => {
     t.bridge.applyMode();
     await t.vt.advance(2000);
@@ -1015,6 +973,1023 @@ test('a first generation home with the Gen2 to 4 setting on: the heartbeat as be
   assert.deepEqual(t.asked, []);
   assert.deepEqual(t.lines.filter((l) => /held later link|later than 4 s/.test(l)), []);
   assert.equal(status(t, /keep dimmers connected: holding the link to the bridge, status live/).length, 1);
+});
+
+// ---- letting the link go: every action against every state
+//
+// Whatever lets go of a held link through a later node, or gives it up,
+// decides in the write lane: for the same round and the same link, with no
+// command queued or being written, and no request waiting for its answer
+// (the check's own FF04 is not one). Until then it waits, and lets go in the
+// first free moment. After 10 s the queue no longer counts: between two
+// packets, once no request waits for its answer; after 30 s, also while one
+// does. Turned off and on, or a first generation dimmer added, meanwhile:
+// the new round decides.
+
+const PACKET = Buffer.alloc(10); // one part, written to 8004
+
+// Commands go the whole way through send, on the link that is up (a new one
+// when there is none). holdWrites: a packet's write waits until it is
+// released; holdConnect: a command waits before its packet reaches the lane.
+function sendPath(t) {
+  const connect = { hold: false, waiting: [] };
+  t.bridge._preemptStatusForTx = async () => {};
+  t.bridge._ensureTxConnected = async () => {
+    if (connect.hold) await waitAt(connect);
+    if (!t.bridge._peripheral) await t.bridge._ensureConnected({ purpose: 'tx' });
+  };
+  const free = (gate) => {
+    gate.hold = false;
+    for (const go of gate.waiting.splice(0)) go();
+  };
+  return {
+    holdWrites: () => {
+      t.writes.hold = true;
+    },
+    writing: () => t.writes.waiting.length > 0,
+    releaseWrites: () => free(t.writes),
+    releaseOne: () => {
+      const go = t.writes.waiting.shift();
+      if (go) go();
+    },
+    holdConnect: () => {
+      connect.hold = true;
+    },
+    releaseConnect: () => free(connect),
+  };
+}
+
+const count = (t, reason) => t.reasons.filter((r) => r === reason).length;
+const laterOff = (t) => {
+  t.app.homey.settings.set('holdLaterBridge', false);
+  t.bridge.applyMode();
+};
+const laterOn = (t) => {
+  t.app.homey.settings.set('holdLaterBridge', true);
+  t.bridge.applyMode();
+};
+const keep = (t, on) => {
+  t.app.homey.settings.set('keepConnected', on);
+  t.bridge.applyMode();
+};
+const secondDimmer = (t) => {
+  t.app.gen1Added = 2;
+  t.bridge.applyMode();
+};
+
+// arm: up to where the action is about to happen; early(t) is called once
+// the first link is up. fire: the action happens (within fireMs). done: what
+// holds once the link is let go. offOn and gen1: turned off and on, and a
+// first generation dimmer added, while the action waits; afterOffOn and
+// afterGen1: what holds then (before: how many times the action's reason
+// was there before; links: the connects before).
+const ACTIONS = [
+  {
+    name: 'a deaf link',
+    reason: 'held-later-deaf',
+    fireMs: 2600,
+    arm: async (t, early) => {
+      t.bridge.applyMode();
+      await t.vt.advance(2000);
+      early(t);
+      await t.vt.advance(29500);
+      assert.equal(t.asked.length, 1, 'the check has asked, and listens for 3 s');
+    },
+    fire: (t) => t.vt.advance(2600),
+    done: (t) => {
+      assert.equal(t.bridge._held, true);
+      assert.equal(t.bridge._laterDeafAt.length, 1, 'counted when it is let go');
+    },
+    offOn: (t) => {
+      laterOff(t);
+      laterOn(t);
+    },
+    afterOffOn: (t) => {
+      assert.deepEqual(t.reasons, [], 'not let go: the new round keeps the link');
+      assert.equal(t.bridge._held, true);
+      assert.equal(t.bridge._laterDeafAt.length, 0, 'not counted as deaf');
+    },
+    gen1: toGen1,
+    afterGen1: (t) => {
+      assert.deepEqual(t.reasons, ['held-first-generation']);
+      assert.equal(t.bridge._held, true);
+    },
+  },
+  {
+    name: 'a link ready late',
+    reason: 'held-later-ready-late',
+    links: [{}, { readyMs: 7400 }, {}],
+    fireMs: 1100,
+    arm: async (t, early) => {
+      t.bridge.applyMode();
+      await t.vt.advance(1500);
+      early(t);
+      await t.bridge._disconnect('remote-hangup');
+      await t.bridge._ensureConnected(); // a command's link, ready at 7.4 s
+    },
+    fire: (t) => t.vt.advance(1100),
+    done: (t) => {
+      assert.equal(t.bridge._held, true);
+      assert.equal(t.connects(), 3, 'linked once more');
+    },
+    offOn: (t) => {
+      laterOff(t);
+      laterOn(t);
+    },
+    afterOffOn: (t) => {
+      assert.deepEqual(t.reasons, ['remote-hangup', 'held-later-ready-late'], 'once, by the new round, after the packet');
+      assert.equal(t.bridge._held, true);
+    },
+    gen1: toGen1,
+    afterGen1: (t) => {
+      assert.deepEqual(t.reasons, ['remote-hangup', 'held-first-generation']);
+      assert.equal(t.bridge._held, true);
+    },
+  },
+  {
+    name: 'giving up after 6 deaf links',
+    reason: 'held-later-deaf',
+    fireMs: 3100,
+    arm: async (t, early) => {
+      t.bridge.applyMode();
+      await t.vt.advance(2000);
+      early(t);
+      await deafLinks(t, 5);
+      for (let i = 0; i < 200 && t.asked.length < 6; i += 1) await t.vt.advance(500);
+      assert.equal(t.asked.length, 6, 'the check of the 6th link has asked');
+      assert.equal(count(t, 'held-later-deaf'), 5);
+    },
+    fire: (t) => t.vt.advance(3100),
+    done: (t) => {
+      assert.equal(t.bridge._held, false, 'given up');
+      assert.equal(t.bridge._laterGaveUp, true);
+    },
+    offOn: (t) => {
+      laterOff(t);
+      laterOn(t);
+    },
+    afterOffOn: (t) => {
+      assert.equal(t.reasons.length, 5, 'the 6th is not let go: the new round keeps the link');
+      assert.equal(t.bridge._held, true);
+      assert.equal(t.bridge._laterGaveUp, false, 'the new round is not given up');
+    },
+    gen1: toGen1,
+    afterGen1: (t) => {
+      assert.equal(count(t, 'held-later-deaf'), 5);
+      assert.equal(count(t, 'held-first-generation'), 1);
+      assert.equal(t.bridge._held, true, 'the first generation hold is not given up');
+      assert.equal(t.bridge._laterGaveUp, false);
+    },
+  },
+  {
+    name: 'a first generation dimmer added, "Keep dimmers connected" on',
+    reason: 'held-first-generation',
+    fireMs: 10,
+    arm: async (t, early) => {
+      t.bridge.applyMode();
+      await t.vt.advance(1500);
+      early(t);
+      await t.vt.advance(500);
+    },
+    fire: async (t) => {
+      toGen1(t);
+      await t.vt.advance(10);
+    },
+    done: (t) => {
+      assert.equal(t.bridge._held, true);
+      assert.equal(t.app.homey.settings.get('bridgeUuid'), null, 'the stored bridge is forgotten');
+    },
+    offOn: (t) => {
+      keep(t, false);
+      keep(t, true);
+    },
+    afterOffOn: (t) => {
+      assert.deepEqual(t.reasons, ['held-first-generation'], 'once, by the new first generation round, after the packet');
+      assert.equal(t.bridge._held, true);
+    },
+    gen1: secondDimmer,
+    afterGen1: (t) => {
+      assert.deepEqual(t.reasons, ['held-first-generation'], 'once');
+      assert.equal(t.bridge._held, true);
+    },
+  },
+  {
+    name: 'a first generation dimmer added, "Keep dimmers connected" off',
+    reason: 'held-first-generation',
+    fireMs: 10,
+    arm: async (t, early) => {
+      t.bridge.applyMode();
+      await t.vt.advance(1500);
+      early(t);
+      await t.vt.advance(500);
+    },
+    fire: async (t) => {
+      t.app.gen1Added = 1;
+      keep(t, false);
+      await t.vt.advance(10);
+    },
+    done: (t) => {
+      assert.equal(t.bridge._held, false);
+      assert.equal(t.app.homey.settings.get('bridgeUuid'), null, 'the stored bridge is forgotten');
+    },
+    offOn: (t) => keep(t, true), // held again, as a first generation link
+    afterOffOn: (t) => {
+      assert.deepEqual(t.reasons, ['held-first-generation'], 'once, by the first generation round, after the packet');
+      assert.equal(t.bridge._held, true);
+    },
+    gen1: secondDimmer,
+    afterGen1: (t) => {
+      assert.deepEqual(t.reasons, ['held-first-generation'], 'once');
+      assert.equal(t.bridge._held, false);
+    },
+  },
+  {
+    name: 'the setting turned off',
+    reason: 'held-link-off',
+    fireMs: 10,
+    arm: async (t, early) => {
+      t.bridge.applyMode();
+      await t.vt.advance(1500);
+      early(t);
+      await t.vt.advance(500);
+    },
+    fire: async (t) => {
+      laterOff(t);
+      await t.vt.advance(10);
+    },
+    done: (t) => assert.equal(t.bridge._held, false),
+    offOn: laterOn, // on again
+    afterOffOn: (t, before, links) => {
+      assert.deepEqual(t.reasons, [], 'not let go: held again on the same link');
+      assert.equal(t.connects(), links);
+      assert.equal(t.bridge._held, true);
+    },
+    gen1: toGen1,
+    afterGen1: (t) => {
+      assert.deepEqual(t.reasons, ['held-first-generation'], 'let go by the first generation round, after the packet');
+      assert.equal(t.bridge._held, true);
+    },
+  },
+];
+
+const STATES = [
+  {
+    name: 'a packet being written',
+    run: async (t, a, before) => {
+      const path = sendPath(t);
+      path.holdWrites();
+      const sending = t.bridge.send(PACKET, { key: 'made-up:1' });
+      await t.vt.advance(10);
+      assert.ok(path.writing(), 'the packet is being written');
+      await a.fire(t);
+      await t.vt.advance(2000);
+      assert.equal(count(t, a.reason), before, 'not let go while the packet is written');
+      path.releaseWrites();
+      assert.equal((await sending).ok, true, 'the packet is written');
+      await t.vt.advance(1000);
+      assert.equal(count(t, a.reason), before + 1, 'let go once it is written');
+      a.done(t);
+    },
+  },
+  {
+    name: 'a request in the queue',
+    run: async (t, a, before) => {
+      const path = sendPath(t);
+      path.holdConnect();
+      const sending = t.bridge.send(PACKET, { key: 'made-up:1', listenMs: 3000 });
+      await t.vt.advance(10);
+      await a.fire(t);
+      await t.vt.advance(2000);
+      assert.equal(count(t, a.reason), before, 'not let go while the request is queued');
+      path.releaseConnect();
+      assert.equal((await sending).ok, true, 'the request is written on the link');
+      await t.vt.advance(2500);
+      assert.equal(count(t, a.reason), before, 'nor while it waits for its answer');
+      await t.vt.advance(1500);
+      assert.equal(count(t, a.reason), before + 1, 'let go when its answer can have come');
+      a.done(t);
+    },
+  },
+  {
+    name: 'a request waiting for its answer',
+    run: async (t, a, before) => {
+      sendPath(t);
+      const sent = await t.bridge.send(PACKET, { key: 'made-up:1', listenMs: 5000 });
+      assert.equal(sent.ok, true);
+      await a.fire(t);
+      await t.vt.advance(4400 - a.fireMs);
+      assert.equal(count(t, a.reason), before, 'not let go while the request waits for its answer');
+      await t.vt.advance(1200);
+      assert.equal(count(t, a.reason), before + 1, 'let go when its answer can have come');
+      a.done(t);
+    },
+  },
+  {
+    name: 'turned off and on while it waits',
+    run: async (t, a, before) => {
+      const path = sendPath(t);
+      path.holdWrites();
+      const sending = t.bridge.send(PACKET, { key: 'made-up:1' });
+      await t.vt.advance(10);
+      await a.fire(t);
+      await t.vt.advance(500);
+      assert.equal(count(t, a.reason), before, 'waiting behind the packet');
+      const links = t.connects();
+      a.offOn(t);
+      await t.vt.advance(10);
+      assert.equal(count(t, a.reason), before, 'nothing let go under the packet');
+      path.releaseWrites();
+      assert.equal((await sending).ok, true);
+      await t.vt.advance(2000);
+      a.afterOffOn(t, before, links);
+    },
+  },
+  {
+    name: 'a first generation dimmer added while it waits',
+    run: async (t, a, before) => {
+      const path = sendPath(t);
+      path.holdWrites();
+      const sending = t.bridge.send(PACKET, { key: 'made-up:1' });
+      await t.vt.advance(10);
+      await a.fire(t);
+      await t.vt.advance(500);
+      assert.equal(count(t, a.reason), before, 'waiting behind the packet');
+      a.gen1(t);
+      await t.vt.advance(10);
+      assert.equal(count(t, 'held-first-generation') + count(t, a.reason), before, 'nothing let go under the packet');
+      path.releaseWrites();
+      assert.equal((await sending).ok, true);
+      await t.vt.advance(2000);
+      a.afterGen1(t, before);
+    },
+  },
+  {
+    name: 'the bridge paired while the link is held',
+    home: { bridge: false, here: [OTHER_ID, PILL_ID] },
+    // The bridge becomes a device here, and is heard every 5 s from then.
+    early: (t) => {
+      t.app.bridgePaired = true;
+      t.bridge.applyMode();
+      const { kind, id } = t.bridge._hearingBridge(t.bridge._hearing);
+      assert.deepEqual({ kind, id }, { kind: 'here', id: BRIDGE_ID }, 'the bridge of the link that is up is the device paired now');
+      t.bridge._noteLinkFrame(BRIDGE_ID);
+      assert.equal(t.bridge._heldMinute.others, 0, 'what it sends is not from another node');
+      t.vt.setInterval(() => t.bridge._noteLinkFrame(BRIDGE_ID), 5000);
+    },
+    run: async (t, a, before) => {
+      await a.fire(t);
+      await t.vt.advance(1000);
+      assert.equal(count(t, a.reason), before + 1, 'let go; what the bridge sends is not from another node');
+      assert.ok(t.asked.every((q) => q.avoid === BRIDGE_ID), 'the check does not ask the bridge');
+      a.done(t);
+    },
+  },
+];
+
+for (const a of ACTIONS) {
+  for (const s of STATES) {
+    test(`let go: ${a.name} / ${s.name}`, async () => {
+      const t = home({ links: a.links || [{}], ...(s.home || {}) });
+      t.bridge._preferredUuid = 'made-up-later-node';
+      t.bridge._storedUuid = 'made-up-later-node';
+      t.app.homey.settings.set('bridgeUuid', 'made-up-later-node');
+      await onClock(t, async () => {
+        await a.arm(t, s.early || (() => {}));
+        await s.run(t, a, count(t, a.reason));
+      });
+    });
+  }
+}
+
+test('commands close together: a link waiting to be let go is let go in the first free moment between them', async () => {
+  const t = home();
+  await onClock(t, async () => {
+    t.bridge.applyMode();
+    await t.vt.advance(31500);
+    const path = sendPath(t);
+    path.holdWrites();
+    const first = t.bridge.send(PACKET, { key: 'made-up:1' });
+    await t.vt.advance(2600); // the check's 3 s are over: deaf, waiting
+    assert.deepEqual(t.reasons, []);
+    await t.vt.advance(200);
+    path.releaseOne();
+    assert.equal((await first).ok, true);
+    await t.vt.advance(100);
+    assert.deepEqual(t.reasons, ['held-later-deaf'], 'at once when the command is done, not at the next look 0.5 s after the one before');
+    const second = t.bridge.send(PACKET, { key: 'made-up:2' });
+    await t.vt.advance(100);
+    path.releaseWrites();
+    assert.equal((await second).ok, true, 'the next command goes on a new link');
+    await t.vt.advance(1000);
+  });
+  assert.equal(count(t, 'held-later-deaf'), 1);
+});
+
+test('commands close together that listen for no answer, without a free moment for 10 s: the link is let go between two packets, and the packet behind goes on a new link', async () => {
+  const t = home();
+  const sent = [];
+  await onClock(t, async () => {
+    t.bridge.applyMode();
+    await t.vt.advance(31500);
+    const path = sendPath(t);
+    path.holdWrites();
+    // One packet is being written at any time, and the next is queued
+    // before it is done.
+    sent.push(t.bridge.send(PACKET, { key: 'made-up:0' }));
+    for (let i = 1; i <= 14; i += 1) {
+      await t.vt.advance(500);
+      sent.push(t.bridge.send(PACKET, { key: `made-up:${i}` }));
+      await t.vt.advance(500);
+      if (i === 12) assert.deepEqual(t.reasons, [], 'kept for 10 s (deaf at 34.0 s, now 43.5 s)');
+      path.releaseOne();
+    }
+    assert.equal(count(t, 'held-later-deaf'), 1, 'let go after 10 s, when the packet being written was done');
+    await t.vt.advance(100);
+    path.releaseWrites();
+    const results = await Promise.all(sent);
+    assert.ok(results.every((r) => r.ok === true), 'every command is written, the ones behind on a new link');
+    await t.vt.advance(1000);
+  });
+  assert.equal(count(t, 'held-later-deaf'), 1);
+  assert.equal(status(t, /let go \(held-later-deaf\) between two packets, after 10 s without a free moment$/).length, 1, t.lines.join('\n'));
+  assert.equal(status(t, /still waits for its answer/).length, 0);
+});
+
+test('a request waiting for its answer when the 10 s are over has its answer time: the queue no longer counts, and the link is let go between two packets once the answer can have come', async () => {
+  const t = home();
+  const sent = [];
+  await onClock(t, async () => {
+    t.bridge.applyMode();
+    await t.vt.advance(31500);
+    const path = sendPath(t);
+    path.holdWrites();
+    // One packet is being written at any time, and the next is queued
+    // before it is done. The 11th is a request: written at 43.5 s, it
+    // waits for its answer until 46.5 s.
+    sent.push(t.bridge.send(PACKET, { key: 'made-up:0' }));
+    for (let i = 1; i <= 15; i += 1) {
+      await t.vt.advance(500);
+      sent.push(t.bridge.send(PACKET, i === 11 ? { key: 'made-up:11', listenMs: 3000 } : { key: `made-up:${i}` }));
+      await t.vt.advance(500);
+      if (i === 13) assert.deepEqual(t.reasons, [], 'kept for 10 s (deaf at 34.0 s, now 44.5 s)');
+      if (i === 15) assert.deepEqual(t.reasons, [], 'at 46.5 s, before the packet is done: the request has had 2 s of its 3 s when the 10 s were over, and gets the rest');
+      path.releaseOne();
+    }
+    await t.vt.advance(100);
+    assert.deepEqual(t.reasons, ['held-later-deaf'], 'let go at 46.5 s, between two packets, with commands still queued');
+    path.releaseWrites();
+    const results = await Promise.all(sent);
+    assert.ok(results.every((r) => r.ok === true), 'every command is written, the ones behind on a new link');
+    await t.vt.advance(1000);
+  });
+  assert.equal(count(t, 'held-later-deaf'), 1);
+  assert.equal(status(t, /let go \(held-later-deaf\) between two packets, after 12 s without a free moment$/).length, 1, t.lines.join('\n'));
+  assert.equal(status(t, /still waits for its answer/).length, 0);
+});
+
+test('requests one after another, each waiting for its answer: the link is let go after 30 s, also while one waits, with a line of its own', async () => {
+  const t = home();
+  await onClock(t, async () => {
+    t.bridge.applyMode();
+    await t.vt.advance(31500);
+    sendPath(t);
+    await t.vt.advance(2000);
+    // A request every second from 33.5 s, each listening for 3 s. Deaf at
+    // 34.0 s: 30 s of that is 64.0 s.
+    for (let i = 0; i <= 30; i += 1) {
+      assert.equal((await t.bridge.send(PACKET, { key: `made-up:${i}`, listenMs: 3000 })).ok, true);
+      if (i === 11) assert.deepEqual(t.reasons, [], 'at 44.5 s: not let go under a request after 10 s');
+      if (i === 30) assert.deepEqual(t.reasons, [], 'at 63.5 s');
+      await t.vt.advance(i === 30 ? 400 : 1000);
+    }
+    assert.deepEqual(t.reasons, [], 'at 63.9 s');
+    await t.vt.advance(200);
+    assert.deepEqual(t.reasons, ['held-later-deaf'], 'at 64.0 s, while the last request waits until 66.5 s');
+    await t.vt.advance(1000);
+  });
+  assert.equal(status(t, /let go \(held-later-deaf\) while a request still waits for its answer, after 30 s without a free moment$/).length, 1, t.lines.join('\n'));
+  assert.equal(status(t, /between two packets/).length, 0);
+  assert.equal(status(t, /to be let go \(held-later-deaf\); waiting while a command is queued or written, at most 10 s, or a request waits for its answer, at most 30 s$/).length, 1, 'the wait is said once');
+});
+
+test('the wait to let go ends when the held link is turned off and on, and when the app stops', async () => {
+  for (const how of ['off and on', 'the app stops']) {
+    const t = home();
+    await onClock(t, async () => {
+      t.bridge.applyMode();
+      await t.vt.advance(31500);
+      sendPath(t);
+      await t.bridge.send(PACKET, { key: 'made-up:1', listenMs: 5000 });
+      await t.vt.advance(2600); // deaf, waiting for the request's answer time
+      const waiting = t.bridge._letGo;
+      assert.ok(waiting, 'waiting to be let go');
+      const { timer } = waiting;
+      assert.ok(t.vt.pending.has(timer), 'on its timer');
+      if (how === 'off and on') {
+        laterOff(t);
+        laterOn(t);
+      } else {
+        await t.bridge.shutdown();
+      }
+      assert.equal(t.bridge._letGo, null, how);
+      assert.equal(t.vt.pending.has(timer), false, `its timer is stopped (${how})`);
+      await t.vt.advance(5000);
+      assert.equal(count(t, 'held-later-deaf'), 0, how);
+    });
+  }
+});
+
+test('status polling does not start while a link waits to be let go; it starts once the link is let go', async () => {
+  const t = home();
+  t.bridge._statusPollTick = MeshBridge.prototype._statusPollTick; // the poll itself
+  t.app.getPairedMeshIds = () => [];
+  await onClock(t, async () => {
+    t.bridge.applyMode();
+    await t.vt.advance(2000);
+    sendPath(t);
+    await t.bridge.send(PACKET, { key: 'made-up:1', listenMs: 5000 });
+    laterOff(t);
+    // As if the last command was long ago, so the poll's own wait after a
+    // command is not what holds it back.
+    t.bridge._lastTxAt = 0;
+    t.bridge._statusPollTick();
+    await t.vt.advance(10);
+    assert.ok(!t.bridge._statusRunning, 'no poll while the link waits to be let go');
+    await t.vt.advance(4000);
+    assert.deepEqual(t.reasons, [], 'the request still waits for its answer');
+    assert.equal(t.connects(), 1);
+    assert.equal(status(t, /poll: listening for status/).length, 0);
+    await t.vt.advance(3000);
+    assert.equal(t.reasons[0], 'held-link-off');
+    assert.equal(status(t, /poll: listening for status/).length, 1, 'polled once the link is let go');
+    assert.equal(t.connects(), 2, 'on a link of its own');
+  });
+});
+
+test('a deaf link waiting to be let go, and another node heard meanwhile: the link is kept, and not counted as deaf', async () => {
+  const t = home();
+  await onClock(t, async () => {
+    t.bridge.applyMode();
+    await t.vt.advance(31500);
+    const path = sendPath(t);
+    path.holdWrites();
+    const sending = t.bridge.send(PACKET, { key: 'made-up:1' });
+    await t.vt.advance(3500);
+    t.bridge._noteLinkFrame(OTHER_ID);
+    await t.vt.advance(500);
+    path.releaseWrites();
+    await sending;
+    await t.vt.advance(2000);
+    assert.deepEqual(t.reasons, []);
+    assert.equal(t.bridge._laterDeafAt.length, 0);
+    assert.equal(t.asked.length, 1);
+    await t.vt.advance(30000);
+    assert.equal(t.asked.length, 2, 'checked again 30 s later');
+  });
+  assert.equal(status(t, /another node was heard while the link waited to be let go; kept$/).length, 1, t.lines.join('\n'));
+  assert.equal(status(t, /deaf links 1/).length, 0);
+});
+
+test('a link ready late that waits to be let go is not taken as kept meanwhile: the next one, late too, is kept', async () => {
+  const t = home({ links: [{}, { readyMs: 7400 }, { readyMs: 7400 }] });
+  await onClock(t, async () => {
+    t.bridge.applyMode();
+    await t.vt.advance(1500);
+    await t.bridge._disconnect('remote-hangup');
+    await t.bridge._ensureConnected(); // a command's link, ready at 7.4 s
+    const path = sendPath(t);
+    path.holdWrites();
+    const sending = t.bridge.send(PACKET, { key: 'made-up:1' });
+    await t.vt.advance(3100); // three ticks while it waits
+    assert.deepEqual(t.reasons, ['remote-hangup']);
+    path.releaseWrites();
+    await sending;
+    await t.vt.advance(5000);
+  });
+  assert.deepEqual(t.reasons, ['remote-hangup', 'held-later-ready-late'], 'the third link, late too, is kept');
+  assert.equal(t.connects(), 3);
+});
+
+test('a deaf link that goes by itself while it waits to be let go is not counted as deaf', async () => {
+  const t = home();
+  await onClock(t, async () => {
+    t.bridge.applyMode();
+    await t.vt.advance(31500);
+    const path = sendPath(t);
+    path.holdWrites();
+    const sending = t.bridge.send(PACKET, { key: 'made-up:1' });
+    await t.vt.advance(3500);
+    await t.bridge._disconnect('remote-hangup');
+    path.releaseWrites();
+    await sending;
+    await t.vt.advance(2000);
+  });
+  assert.deepEqual(t.reasons.filter((r) => r.startsWith('held-')), []);
+  assert.equal(t.bridge._laterDeafAt.length, 0);
+});
+
+test('the check\'s own FF04, written through send and listening for its answer, is not a request waiting: a deaf link is let go when its 3 s are over', async () => {
+  let t;
+  t = home({
+    ask: async (avoid) => {
+      // Its listening ends a little after the check's 3 s here (made up:
+      // Homey's timers and clock may differ).
+      await t.bridge.send(PACKET, { key: 'csr:status:made-up', listenMs: 3400, quiet: true });
+      return avoid === OTHER_ID ? PILL_ID : OTHER_ID;
+    },
+  });
+  await onClock(t, async () => {
+    t.bridge.applyMode();
+    await t.vt.advance(2000);
+    sendPath(t);
+    await t.vt.advance(32200);
+  });
+  assert.equal(t.asked.length, 1);
+  assert.deepEqual(t.reasons, ['held-later-deaf'], 'at 34.0 s, not later');
+});
+
+test('a request written before the check, still waiting for its answer when the check\'s 3 s are over, and one written meanwhile: the link is not let go under them', async () => {
+  let t;
+  t = home({
+    ask: async (avoid) => {
+      await t.bridge.send(PACKET, { key: 'csr:status:made-up', listenMs: 3000, quiet: true });
+      return avoid === OTHER_ID ? PILL_ID : OTHER_ID;
+    },
+  });
+  await onClock(t, async () => {
+    t.bridge.applyMode();
+    await t.vt.advance(2000);
+    sendPath(t);
+    await t.vt.advance(28500);
+    await t.bridge.send(PACKET, { key: 'made-up:1', listenMs: 5000 }); // at 30.5 s, waits until 35.5 s
+    await t.vt.advance(1000);
+    assert.equal(t.asked.length, 1, 'the check asks at 31 s');
+    await t.vt.advance(2000);
+    await t.bridge.send(PACKET, { key: 'made-up:2', listenMs: 1000 }); // at 33.5 s, waits until 34.5 s
+    await t.vt.advance(1700);
+    assert.deepEqual(t.reasons, [], 'at 35.2 s the first still waits for its answer');
+    await t.vt.advance(800);
+    assert.deepEqual(t.reasons, ['held-later-deaf'], 'let go when their answers can have come');
+  });
+});
+
+test('a first generation dimmer added, "Keep dimmers connected" not chosen, while a packet is written: the stored bridge is forgotten, and the link is let go after the packet', async () => {
+  const t = home();
+  t.bridge._preferredUuid = 'made-up-later-node';
+  t.bridge._storedUuid = 'made-up-later-node';
+  t.app.homey.settings.set('bridgeUuid', 'made-up-later-node');
+  await onClock(t, async () => {
+    t.bridge.applyMode();
+    await t.vt.advance(2000);
+    const path = sendPath(t);
+    path.holdWrites();
+    const sending = t.bridge.send(PACKET, { key: 'made-up:1' });
+    await t.vt.advance(10);
+    t.app.gen1Added = 1;
+    t.bridge.applyMode();
+    await t.vt.advance(1000);
+    assert.equal(t.bridge._held, false, 'not held with one first generation dimmer');
+    assert.deepEqual(t.reasons, [], 'not let go under the packet');
+    assert.equal(t.app.homey.settings.get('bridgeUuid'), null, 'the stored bridge is forgotten');
+    assert.equal(t.bridge._preferredUuid, null);
+    path.releaseWrites();
+    assert.equal((await sending).ok, true);
+    await t.vt.advance(500);
+    assert.deepEqual(t.reasons, ['held-first-generation']);
+    await t.vt.advance(6000);
+    assert.ok(t.polls.length >= 1, 'status is polled after');
+  });
+  assert.equal(status(t, /connected \(test\) off \(a first generation dimmer is here now\)/).length, 1, t.lines.join('\n'));
+});
+
+test('the bridge paired while the link is held: what it sends is not from another node, in the minute line and the link\'s line', async () => {
+  const t = home({ bridge: false, here: [OTHER_ID, PILL_ID] });
+  let line = '';
+  await onClock(t, async () => {
+    t.bridge.applyMode();
+    await t.vt.advance(2000);
+    t.app.bridgePaired = true;
+    t.bridge.applyMode();
+    for (let i = 0; i < 5; i += 1) {
+      await t.vt.advance(8000);
+      t.bridge._noteLinkFrame(BRIDGE_ID);
+      if (i === 1 || i === 4) t.bridge._noteLinkFrame(OTHER_ID); // at 18 s and 42 s
+    }
+    const before = t.lines.length;
+    t.bridge._linkLine({ ...t.bridge._linkStats, reads: null }, 'made-up', 41000);
+    line = t.lines.slice(before).join('\n');
+    await t.vt.advance(19000);
+  });
+  assert.deepEqual(t.asked, [], 'another node was heard within every 30 s');
+  assert.deepEqual(status(t, /held later link: up/).map((l) => l.slice(l.indexOf('from'))),
+    ['from other nodes 2, deaf links 0 (this hour 0)']);
+  assert.match(line, /heard 7 frame\(s\) from 2 sender\(s\) after it was ready, 2 from other nodes than the bridge/);
+});
+
+test('the guard on decoding stops a held link through a later node: let go after the packet being written', async () => {
+  const t = home();
+  await onClock(t, async () => {
+    t.bridge.applyMode();
+    await t.vt.advance(2000);
+    const path = sendPath(t);
+    path.holdWrites();
+    const sending = t.bridge.send(PACKET, { key: 'made-up:1' });
+    await t.vt.advance(10);
+    t.bridge._decodeMs = 6000;
+    t.bridge._logHeldSummary();
+    await t.vt.advance(1000);
+    assert.equal(t.bridge._held, false);
+    assert.equal(t.bridge._heldGaveUp, true);
+    assert.deepEqual(t.reasons, [], 'not let go under the packet');
+    path.releaseWrites();
+    await sending;
+    await t.vt.advance(500);
+  });
+  assert.deepEqual(t.reasons, ['held-link-off']);
+});
+
+test('the hold through a later node ends while its link is connecting: the link is let go once it is up, not left up', async () => {
+  const ends = {
+    'the setting turned off': { end: (t) => laterOff(t), reason: 'held-link-off' },
+    'the guard on decoding': {
+      end: (t) => {
+        t.bridge._decodeMs = 6000;
+        t.bridge._logHeldSummary();
+      },
+      reason: 'held-link-off',
+    },
+    'a first generation dimmer added, "Keep dimmers connected" off': {
+      end: (t) => {
+        t.app.gen1Added = 1;
+        keep(t, false);
+      },
+      reason: 'held-first-generation',
+    },
+  };
+  for (const [name, { end, reason }] of Object.entries(ends)) {
+    for (const when of ['before', 'during']) { // before the link is up, and while it is made ready
+      let t;
+      // A connect that ends well stores its node as the bridge.
+      const stores = () => {
+        t.bridge._preferredUuid = 'made-up-later-node';
+        t.bridge._storedUuid = 'made-up-later-node';
+        t.app.homey.settings.set('bridgeUuid', 'made-up-later-node');
+      };
+      t = home({
+        links: [when === 'before' ? { later: true, before: () => end(t), during: stores } : { later: true, during: () => end(t) }],
+      });
+      stores();
+      await onClock(t, async () => {
+        t.bridge.applyMode();
+        await t.vt.advance(60000);
+      });
+      assert.equal(t.bridge._peripheral, null, `${name}, ${when}: no link left up`);
+      assert.deepEqual(t.reasons, [reason], `${name}, ${when}`);
+      assert.equal(t.bridge._held, false);
+      assert.equal(t.bridge._hearing, null, `${name}, ${when}: not watched`);
+      assert.equal(t.connects(), 1, `${name}, ${when}: status polling is the rig's stub, no new held link`);
+      if (reason === 'held-first-generation') assert.equal(t.app.homey.settings.get('bridgeUuid'), null, 'the stored bridge is forgotten');
+    }
+  }
+});
+
+test('a link a command is still making ready is not taken as the held one: its ready time is not yet known', async () => {
+  const t = home({ links: [{ readyMs: 7400 }, { readyMs: 7400 }, {}] });
+  await onClock(t, async () => {
+    t.bridge.applyMode();
+    await t.vt.advance(1500); // the first, late, let go; the second, late too, kept
+    assert.deepEqual(t.reasons, ['held-later-ready-late']);
+    await t.bridge._disconnect('remote-hangup');
+    // A command's link: up and subscribed, its connect not yet done, and
+    // the ready time still the one of the link before.
+    t.bridge._connecting = new Promise(() => {});
+    await t.bridge._ensureConnected();
+    t.bridge._readyAgeMs = 7400;
+    await t.vt.advance(2100);
+    assert.deepEqual(t.reasons, ['held-later-ready-late', 'remote-hangup'], 'not judged by the ready time of the link before');
+    assert.ok(!(t.bridge._hearing && t.bridge._hearing.connNo === 3), 'not watched yet');
+    t.bridge._readyAgeMs = 2000; // ready in time
+    t.bridge._connecting = null;
+    await t.vt.advance(1100);
+    assert.ok(t.bridge._hearing && t.bridge._hearing.connNo === 3, 'taken as the held one when its connect is done');
+  });
+  assert.deepEqual(t.reasons, ['held-later-ready-late', 'remote-hangup']);
+});
+
+test('the first generation dimmer deleted and added again while its link through a first generation node is held: that link and the stored bridge are kept', async () => {
+  for (const on of [true, false]) { // "Keep dimmers connected"
+    const t = home({ links: [{ uuid: 'made-up-gen1-node' }] });
+    t.app.gen1Added = true;
+    t.app.homey.settings.set('keepConnected', true);
+    t.app.homey.settings.set('bridgeUuid', 'made-up-gen1-node');
+    t.bridge._preferredUuid = 'made-up-gen1-node';
+    t.bridge._storedUuid = 'made-up-gen1-node';
+    await onClock(t, async () => {
+      t.bridge.applyMode();
+      await t.vt.advance(2000);
+      assert.equal(t.bridge._viaLater, false);
+      t.app.gen1Added = false;
+      t.bridge.applyMode(); // deleted: held on, on the same link
+      await t.vt.advance(2000);
+      t.app.gen1Added = true;
+      keep(t, on); // added again
+      await t.vt.advance(2000);
+    });
+    assert.equal(t.app.homey.settings.get('bridgeUuid'), 'made-up-gen1-node', `the stored bridge stays (${on})`);
+    assert.equal(t.bridge._preferredUuid, 'made-up-gen1-node');
+    assert.deepEqual(t.reasons, on ? [] : ['held-link-off'], 'kept while held; let go as a first generation link when not held');
+  }
+});
+
+test('a first generation dimmer added while the held link goes through a first generation node that is not the stored bridge: the stored one is forgotten', async () => {
+  for (const on of [true, false]) { // "Keep dimmers connected"
+    const t = home({ links: [{ uuid: 'made-up-gen1-node' }] });
+    t.app.gen1Added = true;
+    t.app.homey.settings.set('keepConnected', true);
+    await onClock(t, async () => {
+      t.bridge.applyMode();
+      await t.vt.advance(2000);
+      assert.equal(t.bridge._viaLater, false);
+      t.app.gen1Added = false;
+      t.bridge.applyMode(); // deleted: held on, on the same link
+      await t.vt.advance(2000);
+      // A later node chosen and stored meanwhile.
+      t.app.homey.settings.set('bridgeUuid', 'made-up-later-node');
+      t.bridge._preferredUuid = 'made-up-later-node';
+      t.bridge._storedUuid = 'made-up-later-node';
+      t.app.gen1Added = true;
+      keep(t, on); // a first generation dimmer added
+      await t.vt.advance(2000);
+    });
+    assert.equal(t.app.homey.settings.get('bridgeUuid'), null, `the stored later node is forgotten (${on})`);
+    assert.equal(t.bridge._storedUuid, null);
+    assert.equal(t.bridge._preferredUuid, null);
+    assert.deepEqual(t.reasons, on ? [] : ['held-link-off'], 'the link through the first generation node: kept while held, let go as a first generation link when not held');
+  }
+});
+
+// The hold through a later node ended while its link was connecting, and
+// that link waits to be let go: a hold that starts meanwhile takes it as one
+// held through a later node.
+test('a first generation dimmer added with "Keep dimmers connected" off while the held link through a later node connects, and turned on while a packet is written: let go after the packet, and the next link is held by the first generation rules', async () => {
+  let t;
+  let sending;
+  t = home({
+    links: [{
+      later: true,
+      before: () => {
+        t.app.gen1Added = 1;
+        keep(t, false);
+      },
+      during: () => {
+        sending = t.bridge.send(PACKET, { key: 'made-up:1' });
+      },
+    }, {}],
+  });
+  await onClock(t, async () => {
+    const path = sendPath(t);
+    path.holdWrites();
+    t.bridge.applyMode();
+    await t.vt.advance(2000);
+    assert.ok(path.writing(), 'the packet is being written');
+    assert.deepEqual(t.reasons, []);
+    keep(t, true);
+    await t.vt.advance(2000);
+    assert.deepEqual(t.reasons, [], 'not while the packet is written');
+    path.releaseWrites();
+    assert.equal((await sending).ok, true);
+    await t.vt.advance(5000);
+  });
+  assert.deepEqual(t.reasons, ['held-first-generation'], 'not held on through the later node');
+  assert.equal(t.connects(), 2);
+  assert.equal(t.bridge._viaLater, false, 'the next link is through a first generation node');
+  assert.equal(t.bridge._held, true);
+});
+
+test('the setting turned off while the held link through a later node connects, and on again while a request waits for its answer: the link is kept, and held on', async () => {
+  let t;
+  t = home({
+    links: [{
+      before: () => laterOff(t),
+      during: async () => {
+        await t.bridge.send(PACKET, { key: 'made-up:1', listenMs: 5000 });
+      },
+    }],
+  });
+  await onClock(t, async () => {
+    sendPath(t);
+    t.bridge.applyMode();
+    await t.vt.advance(2000);
+    assert.deepEqual(t.reasons, [], 'the request waits for its answer');
+    laterOn(t);
+    await t.vt.advance(10000);
+  });
+  assert.deepEqual(t.reasons, [], 'not let go under the request, and held that way again');
+  assert.equal(t.connects(), 1);
+  assert.ok(t.bridge._hearing && t.bridge._hearing.connNo === 1, 'watched as the held one');
+});
+
+// The hourly scan finds another node clearly stronger.
+function strongerNode(t) {
+  t.bridge._preferredUuid = 'made-up-node';
+  t.bridge._discover = async () => [{ uuid: 'made-up-other-node', rssi: -50, localName: '@ND3C4D' }];
+  t.bridge._bridgeNodes = (advs) => advs;
+  t.bridge._cacheAdv = () => {};
+  t.bridge._reportScanSignal = () => {};
+  t.bridge._pickBridge = (sg) => {
+    t.bridge._preferredUuid = sg[0].uuid;
+    return sg[0];
+  };
+}
+
+test('the hourly scan moves a held link through a later node after the packet being written; a first generation hold is moved at once, as before', async () => {
+  const t = home();
+  await onClock(t, async () => {
+    t.bridge.applyMode();
+    await t.vt.advance(2000);
+    strongerNode(t);
+    const path = sendPath(t);
+    path.holdWrites();
+    const sending = t.bridge.send(PACKET, { key: 'made-up:1' });
+    await t.vt.advance(10);
+    await t.bridge._heldRescan();
+    await t.vt.advance(500);
+    assert.deepEqual(t.reasons, [], 'not let go under the packet');
+    path.releaseWrites();
+    await sending;
+    await t.vt.advance(2000);
+  });
+  assert.deepEqual(t.reasons, ['held-link-better-bridge']);
+  assert.equal(t.connects(), 2, 'linked again');
+  const gen1 = home({ gen1: true });
+  await onClock(gen1, async () => {
+    gen1.bridge.applyMode();
+    await gen1.vt.advance(2000);
+    strongerNode(gen1);
+    const release = holdLane(gen1);
+    await gen1.bridge._heldRescan();
+    assert.deepEqual(gen1.reasons, ['held-link-better-bridge'], 'at once, as before');
+    await release();
+  });
+});
+
+test('a link the hourly scan moves, waiting to be let go: the check does not start on it, and one that listens does not take it as deaf', async () => {
+  const quiet = home();
+  await onClock(quiet, async () => {
+    quiet.bridge.applyMode();
+    await quiet.vt.advance(29000);
+    strongerNode(quiet);
+    sendPath(quiet);
+    await quiet.bridge.send(PACKET, { key: 'made-up:1', listenMs: 5000 }); // waits until 34 s
+    await quiet.bridge._heldRescan();
+    await quiet.vt.advance(3000);
+    assert.deepEqual(quiet.asked, [], 'no check at 31 s on a link that is to be let go');
+    await quiet.vt.advance(2500);
+  });
+  assert.deepEqual(quiet.reasons, ['held-link-better-bridge']);
+  const checking = home();
+  await onClock(checking, async () => {
+    checking.bridge.applyMode();
+    await checking.vt.advance(31500);
+    assert.equal(checking.asked.length, 1, 'the check listens until 34 s');
+    strongerNode(checking);
+    sendPath(checking);
+    await checking.bridge.send(PACKET, { key: 'made-up:1', listenMs: 5000 }); // waits until 36.5 s
+    await checking.bridge._heldRescan();
+    await checking.vt.advance(5500);
+  });
+  assert.deepEqual(checking.reasons, ['held-link-better-bridge'], 'moved, not let go as deaf');
+  assert.equal(checking.bridge._laterDeafAt.length, 0);
+});
+
+test('a clock set back while a request waits for its answer: a deaf link is not kept for longer than the request listens', async () => {
+  const t = home();
+  await onClock(t, async () => {
+    t.bridge.applyMode();
+    await t.vt.advance(31500);
+    sendPath(t);
+    await t.bridge.send(PACKET, { key: 'made-up:1', listenMs: 5000 });
+    Date.now = () => t.vt.now() - 10 * 60 * 1000;
+    await t.vt.advance(3000);
+  });
+  assert.deepEqual(t.reasons, ['held-later-deaf'], 'the answer time is 10 min off: not waited for');
+});
+
+test('a first generation hold turned off: its link is let go at once, as before', async () => {
+  const t = home({ gen1: true });
+  await onClock(t, async () => {
+    t.bridge.applyMode();
+    await t.vt.advance(2000);
+    const release = holdLane(t);
+    await t.vt.advance(0);
+    keep(t, false);
+    assert.deepEqual(t.reasons, ['held-link-off'], 'at once, as before');
+    assert.equal(t.bridge._letGo || null, null);
+    await release();
+    await t.vt.advance(6000);
+  });
+  assert.deepEqual(t.reasons, ['held-link-off']);
+  assert.ok(t.polls.length >= 1);
 });
 
 // ---- the app: the device asked, the box, the texts
