@@ -1447,6 +1447,80 @@ test('a request waiting for its answer when the 10 s are over has its answer tim
   assert.equal(status(t, /still waits for its answer/).length, 0);
 });
 
+test('the request being written when the 10 s are over has its answer time: the link is not let go in the lane right behind its write', async () => {
+  const t = home();
+  const sent = [];
+  await onClock(t, async () => {
+    t.bridge.applyMode();
+    await t.vt.advance(31500);
+    const path = sendPath(t);
+    path.holdWrites();
+    // One packet is being written at any time, and the next is queued
+    // before it is done. The 12th is a request: being written from 43.5 s
+    // to 44.5 s, with the 10 s over at 44.0 s, it waits for its answer
+    // until 47.5 s.
+    sent.push(t.bridge.send(PACKET, { key: 'made-up:0' }));
+    for (let i = 1; i <= 16; i += 1) {
+      await t.vt.advance(500);
+      sent.push(t.bridge.send(PACKET, i === 12 ? { key: 'made-up:12', listenMs: 3000 } : { key: `made-up:${i}` }));
+      await t.vt.advance(500);
+      if (i === 13) assert.deepEqual(t.reasons, [], 'at 44.5 s, before the request is written');
+      if (i === 14) assert.deepEqual(t.reasons, [], 'at 45.5 s: not let go right behind the request\'s write');
+      if (i === 16) assert.deepEqual(t.reasons, [], 'at 47.5 s, before the packet is done');
+      path.releaseOne();
+    }
+    await t.vt.advance(100);
+    assert.deepEqual(t.reasons, ['held-later-deaf'], 'let go at 47.5 s, between two packets');
+    path.releaseWrites();
+    const results = await Promise.all(sent);
+    assert.ok(results.every((r) => r.ok === true), 'every command is written, the ones behind on a new link');
+    await t.vt.advance(1000);
+  });
+  assert.equal(count(t, 'held-later-deaf'), 1);
+  assert.equal(status(t, /let go \(held-later-deaf\) between two packets, after 13 s without a free moment$/).length, 1, t.lines.join('\n'));
+  assert.equal(status(t, /still waits for its answer/).length, 0);
+});
+
+test('the hold through a later node starts while a request on a link that is not held waits for its answer: that link is let go when the answer can have come; a first generation hold lets go at once, as before', async () => {
+  {
+    const t = home();
+    t.app.homey.settings.set('holdLaterBridge', false);
+    await onClock(t, async () => {
+      t.bridge.applyMode();
+      await t.vt.advance(1000);
+      sendPath(t);
+      assert.equal((await t.bridge.send(PACKET, { key: 'made-up:1', listenMs: 5000 })).ok, true);
+      assert.equal(t.connects(), 1, 'the command\'s link');
+      await t.vt.advance(1000);
+      laterOn(t);
+      await t.vt.advance(3500);
+      assert.deepEqual(t.reasons, [], '0.5 s before the answer time is over');
+      assert.ok(!(t.bridge._hearing && t.bridge._hearing.connNo === 1), 'not taken as the held one meanwhile');
+      await t.vt.advance(1000);
+      assert.deepEqual(t.reasons, ['held-link-start'], 'let go when the answer can have come');
+      await t.vt.advance(3000);
+    });
+    assert.deepEqual(t.reasons, ['held-link-start']);
+    assert.equal(t.connects(), 2, 'the held link is opened in its place');
+    assert.equal(t.bridge._held, true);
+    assert.ok(t.bridge._hearing && t.bridge._hearing.connNo === 2, 'and watched');
+  }
+  {
+    const t = home({ gen1: true });
+    t.app.homey.settings.set('keepConnected', false);
+    await onClock(t, async () => {
+      t.bridge.applyMode();
+      await t.vt.advance(1000);
+      sendPath(t);
+      assert.equal((await t.bridge.send(PACKET, { key: 'made-up:1', listenMs: 5000 })).ok, true);
+      await t.vt.advance(1000);
+      keep(t, true);
+      await t.vt.advance(100);
+      assert.deepEqual(t.reasons, ['held-link-start'], 'a first generation hold: at once');
+    });
+  }
+});
+
 test('requests one after another, each waiting for its answer: the link is let go after 30 s, also while one waits, with a line of its own', async () => {
   const t = home();
   await onClock(t, async () => {
