@@ -139,5 +139,9 @@
   "2.10.1": {
     "en": "HeatReg Smart now shows the floor temperature when the thermostat uses the floor sensor, and has a new \"Displayed temperature\" setting. LEDDim Smart Push and TW LEDDim Smart Push can now be added, with on, off and dimming. HeatReg Smart 3.0 can now be added, with on, off, target temperature and preset. It needs a LEDDim Smart 3.0 in the same home. Being tested.",
     "no": "HeatReg Smart viser nå gulvtemperaturen når termostaten bruker gulvføleren, og har ny innstilling \"Vist temperatur\". LEDDim Smart Push og TW LEDDim Smart Push kan nå legges til, med av, på og dimming. HeatReg Smart 3.0 kan nå legges til, med av, på, måltemperatur og forhåndsinnstilling. Den trenger en LEDDim Smart 3.0 i samme hjem. Under utprøving."
+  },
+  "2.10.2": {
+    "en": "SG devices after the first generation (except 3.0): Homey keeps the connection open longer and allows more time for the initial connection. This should improve response times when several commands are sent in succession. Currently being tested. If a command fails to get through, the tile shows the last known value again. New setting being tested, \"Keep SG LEDDim Gen2 to 4 connected (test)\": keeps the connection open in homes without first generation LEDDim, so changes made at the switch show at once. Off by default.",
+    "no": "SG-enheter etter første generasjon (unntatt 3.0): Homey holder forbindelsen lenger og gir første oppkobling mer tid. Dette skal gi raskere respons ved flere kommandoer etter hverandre. Under utprøving. Hvis en kommando ikke kommer fram, viser flisen igjen siste kjente verdi. Ny innstilling under utprøving, \"Hold SG LEDDim Gen2 til 4 tilkoblet (test)\": holder forbindelsen oppe i hjem uten LEDDim av første generasjon, så endringer fra bryteren vises med en gang. Av som standard."
   }
 }

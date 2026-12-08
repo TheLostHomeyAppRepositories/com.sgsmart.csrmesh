@@ -139,7 +139,7 @@ test('the settings: "Sensor" with Automatic first and by default, "Displayed tem
 
 test('the 2.10.0 changelog: Trond\'s text word for word, in Norwegian and English, right before 2.10.1; straight quotes, no dashes', () => {
   const changelogs = JSON.parse(read('.homeychangelog.json'));
-  assert.deepEqual(Object.keys(changelogs).slice(-3), ['2.9.0', '2.10.0', '2.10.1']);
+  assert.deepEqual(Object.keys(changelogs).slice(-4), ['2.9.0', '2.10.0', '2.10.1', '2.10.2']);
   assert.equal(changelogs['2.10.0'].no, 'HeatReg Smart: Når termostaten bruker gulvføleren, viser Homey nå gulvtemperaturen i stedet for '
     + 'romtemperaturen. Ny innstilling "Vist temperatur" (Automatisk, Gulvføler, Romføler). Romtemperaturen vises som egen måling. '
     + 'Homey følger føleren termostaten selv melder.');

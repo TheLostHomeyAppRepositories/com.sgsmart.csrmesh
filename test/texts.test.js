@@ -651,10 +651,9 @@ test('the texts of 2026-11-07, as Trond worded them: the settings page, the pair
   }
 });
 
-test('the 2.10.1 changelog: Trond\'s text word for word, in Norwegian and English, the last entry; straight quotes, no dashes; '
-  + 'the version the same in the manifest and the package', () => {
+test('the 2.10.1 changelog: Trond\'s text word for word, in Norwegian and English, right before 2.10.2; straight quotes, no dashes', () => {
   const changelogs = JSON.parse(read('.homeychangelog.json'));
-  assert.deepEqual(Object.keys(changelogs).slice(-2), ['2.10.0', '2.10.1']);
+  assert.deepEqual(Object.keys(changelogs).slice(-3), ['2.10.0', '2.10.1', '2.10.2']);
   assert.equal(changelogs['2.10.1'].no, 'HeatReg Smart viser nå gulvtemperaturen når termostaten bruker gulvføleren, og har ny innstilling '
     + '"Vist temperatur". LEDDim Smart Push og TW LEDDim Smart Push kan nå legges til, med av, på og dimming. HeatReg Smart 3.0 kan nå '
     + 'legges til, med av, på, måltemperatur og forhåndsinnstilling. Den trenger en LEDDim Smart 3.0 i samme hjem. Under utprøving.');
@@ -663,7 +662,27 @@ test('the 2.10.1 changelog: Trond\'s text word for word, in Norwegian and Englis
     + 'HeatReg Smart 3.0 can now be added, with on, off, target temperature and preset. It needs a LEDDim Smart 3.0 in the same home. '
     + 'Being tested.');
   for (const text of Object.values(changelogs['2.10.1'])) assert.doesNotMatch(text, /[“”‘’«»…–—]/);
+});
+
+test('the 2.10.2 changelog: Trond\'s text word for word, in Norwegian and English, the last entry; straight quotes, no dashes; '
+  + 'the setting\'s name as in the locales; the version the same in the manifest and the package', () => {
+  const changelogs = JSON.parse(read('.homeychangelog.json'));
+  assert.deepEqual(Object.keys(changelogs).slice(-2), ['2.10.1', '2.10.2']);
+  assert.equal(changelogs['2.10.2'].no, 'SG-enheter etter første generasjon (unntatt 3.0): Homey holder forbindelsen lenger og gir første '
+    + 'oppkobling mer tid. Dette skal gi raskere respons ved flere kommandoer etter hverandre. Under utprøving. Hvis en kommando ikke '
+    + 'kommer fram, viser flisen igjen siste kjente verdi. Ny innstilling under utprøving, "Hold SG LEDDim Gen2 til 4 tilkoblet (test)": '
+    + 'holder forbindelsen oppe i hjem uten LEDDim av første generasjon, så endringer fra bryteren vises med en gang. Av som standard.');
+  assert.equal(changelogs['2.10.2'].en, 'SG devices after the first generation (except 3.0): Homey keeps the connection open longer and '
+    + 'allows more time for the initial connection. This should improve response times when several commands are sent in succession. '
+    + 'Currently being tested. If a command fails to get through, the tile shows the last known value again. New setting being tested, '
+    + '"Keep SG LEDDim Gen2 to 4 connected (test)": keeps the connection open in homes without first generation LEDDim, so changes made '
+    + 'at the switch show at once. Off by default.');
+  for (const text of Object.values(changelogs['2.10.2'])) assert.doesNotMatch(text, /[“”‘’«»…–—]/);
+  for (const language of ['en', 'no']) {
+    const label = JSON.parse(read(`locales/${language}.json`)).settings.holdLaterBridge.label;
+    assert.ok(changelogs['2.10.2'][language].includes(`"${label}"`), language);
+  }
   const lock = JSON.parse(read('package-lock.json'));
   assert.deepEqual([read('app.json'), read('.homeycompose/app.json'), read('package.json')].map((file) => JSON.parse(file).version)
-    .concat([lock.version, lock.packages[''].version]), ['2.10.1', '2.10.1', '2.10.1', '2.10.1', '2.10.1']);
+    .concat([lock.version, lock.packages[''].version]), ['2.10.2', '2.10.2', '2.10.2', '2.10.2', '2.10.2']);
 });
