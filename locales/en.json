@@ -157,7 +157,7 @@
       "push": ", including TW: on, off and dimming. Being tested.",
       "plug": ", Smart Socket and Smart DIN 3600: being tested.",
       "thermostat": ": the temperatures, the target temperature, on and off and the preset in Homey.",
-      "sg3": ": LEDDim Smart 3.0 has been tested and works. LEDDim Smart 2-pole, Master, Pill and Pill Micro 3.0, Smart Plug 3.0, Smart Pill ON-OFF Micro 3.0 and HeatReg Smart 3.0 are being tested. All require login with your SG account and, except LEDDim Smart and 2-pole, one of those two in the same home. Other 3.0 products are not supported yet.",
+      "sg3": ": LEDDim Smart 3.0 and HeatReg Smart 3.0 have been tested and work. LEDDim Smart 2-pole, Master, Pill and Pill Micro 3.0, Smart Plug 3.0 and Smart Pill ON-OFF Micro 3.0 are being tested. All require login with your SG account and, except LEDDim Smart and 2-pole, one of those two in the same home. Other 3.0 products are not supported yet.",
       "other": "Other SG devices, such as Floor and Pill DALI, are not supported yet.",
       "report": "Something not working? Report it in the forum thread."
     },
