@@ -335,6 +335,23 @@ test('a part that comes once more 10 s or more after the one before keeps the me
   ]);
 });
 
+test('the first part of a newer message 10 s or more after the one before gives up the older message once, and the newer one still gets whole', () => {
+  const { log, lines, clock } = switchLog();
+  log.note(0x0007, 0xc001, part(0x100));
+  clock.at += PART_WAIT_MS;
+  log.note(0x0007, 0xffff, part(0x200));
+  assert.deepEqual(lines, [
+    'switch type 3019 at 0x0007: to a group (0xc001), a message in parts that never got whole, 1 part(s) heard, 16 byte(s) encrypted',
+  ], 'one line for the older message');
+  assert.deepEqual(log.counts(), { messages: 1, notLogged: 0 });
+  log.note(0x0007, 0xffff, part(0x200));
+  log.note(0x0007, 0xffff, whole(0x200, '44'));
+  assert.deepEqual(lines.slice(1), ['switch type 3019 at 0x0007: to all (0xffff), op f0e80e, 1 byte(s): 44']);
+  log.flush({ all: true });
+  assert.equal(lines.length, 2, 'nothing left to give up');
+  assert.deepEqual(log.counts(), { messages: 2, notLogged: 0 });
+});
+
 test('a clock set back does not give up a message in parts: the wait starts again, and one made whole then is one line', () => {
   const { log, lines, clock } = switchLog();
   log.note(0x0007, 0xffff, part(0x100));
