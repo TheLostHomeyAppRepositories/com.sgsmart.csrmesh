@@ -280,14 +280,37 @@ class SGSmartApp extends Homey.App {
     // Dimmers first: a group shows the level its dimmers have just decided on.
     const devices = this._devices()
       .sort((a, b) => (typeof b.getMeshId === 'function') - (typeof a.getMeshId === 'function'));
+    const link = this._heldLink();
     for (const device of devices) {
       if (typeof device.applyMeshStatus === 'function') {
         try {
-          device.applyMeshStatus(idHex, level, location);
+          device.applyMeshStatus(idHex, level, location, link);
         } catch (err) {
           this._deviceError(device, `applying status failed: ${err.message || err}`);
         }
       }
+    }
+  }
+
+  // The first generation's held link, by its number, or null when no link
+  // is held: a dimmer's status says with it whether the status before it
+  // came on the same link (lib/localChange.js).
+  _heldLink() {
+    const { bridge } = this;
+    return bridge && bridge._held === true && Number.isInteger(bridge._connNo) && bridge._connNo > 0 ? bridge._connNo : null;
+  }
+
+  // A dimmer was turned on or off from outside Homey (lib/localChange.js):
+  // the Flow card "Turned on from the wall" or "Turned off from the wall"
+  // is triggered for that dimmer. A card that is not triggered is an error
+  // of the dimmer's, and nothing more.
+  localChange(device, change) {
+    const id = change === 'on' ? 'sg_wall_on' : 'sg_wall_off';
+    const failed = (err) => this._deviceError(device, `the Flow card ${id} was not triggered: ${err.message || err}`);
+    try {
+      Promise.resolve(this.homey.flow.getDeviceTriggerCard(id).trigger(device, {}, {})).catch(failed);
+    } catch (err) {
+      failed(err);
     }
   }
 
