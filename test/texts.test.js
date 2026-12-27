@@ -233,7 +233,7 @@ test('no text asks for other SG devices named @ND: only the first generation LED
     push: ', også TW: av, på og dimming. Under utprøving.',
     plug: ', Smart Socket og Smart DIN 3600: under utprøving.',
     thermostat: ': temperaturene, ønsket temperatur, av og på og forhåndsinnstillingen i Homey.',
-    sg3: ': LEDDim Smart 3.0 er testet og fungerer. LEDDim Smart 2-pol 3.0 og HeatReg Smart 3.0 er under utprøving. Alle krever innlogging med SG-kontoen, og HeatReg Smart 3.0 trenger en LEDDim Smart 3.0 i samme hjem. Andre 3.0-produkter støttes ikke ennå.',
+    sg3: ': LEDDim Smart 3.0 er testet og fungerer. LEDDim Smart 2-pol, Master, Pill og Pill Micro 3.0, Smart Plug 3.0, Smart Pill ON-OFF Micro 3.0 og HeatReg Smart 3.0 er under utprøving. Alle krever innlogging med SG-kontoen og, bortsett fra LEDDim Smart og 2-pol, en av de to i samme hjem. Andre 3.0-produkter støttes ikke ennå.',
     other: 'Andre SG-enheter, som Floor og Pill DALI, støttes ikke ennå.',
     report: 'Fungerer ikke alt som det skal? Meld fra i forumtråden.',
   });
@@ -245,7 +245,7 @@ test('no text asks for other SG devices named @ND: only the first generation LED
     push: ', including TW: on, off and dimming. Being tested.',
     plug: ', Smart Socket and Smart DIN 3600: being tested.',
     thermostat: ': the temperatures, the target temperature, on and off and the preset in Homey.',
-    sg3: ': LEDDim Smart 3.0 has been tested and works. LEDDim Smart 2-pole 3.0 and HeatReg Smart 3.0 are being tested. All need you to log in with your SG account, and HeatReg Smart 3.0 needs a LEDDim Smart 3.0 in the same home. Other 3.0 products are not supported yet.',
+    sg3: ': LEDDim Smart 3.0 has been tested and works. LEDDim Smart 2-pole, Master, Pill and Pill Micro 3.0, Smart Plug 3.0, Smart Pill ON-OFF Micro 3.0 and HeatReg Smart 3.0 are being tested. All require login with your SG account and, except LEDDim Smart and 2-pole, one of those two in the same home. Other 3.0 products are not supported yet.',
     other: 'Other SG devices, such as Floor and Pill DALI, are not supported yet.',
     report: 'Something not working? Report it in the forum thread.',
   });
@@ -264,9 +264,11 @@ test('no text asks for other SG devices named @ND: only the first generation LED
   assert.doesNotMatch(read('README.txt') + read('README.no.txt'), /Show log|Vis logg/);
   // 2.8.0: what is tested and works, and what is not tested yet, as Trond
   // worded the store texts (2026-11-08), without URLs; LEDDim Smart DIN and
-  // Smart DIN 3600 added (2026-11-09).
-  assert.match(read('README.txt'), /The first generation \(@NDxxxx\) and LEDDim Smart 3\.0 have been tested and work\. LEDDim Smart generations 2 to 4, LEDDim Smart Pill, LEDDim Smart DIN, LEDDim Smart Push, Smart Plug, Smart Socket, Smart DIN 3600, HeatReg Smart, LEDDim Smart 2-pole 3\.0 and HeatReg Smart 3\.0 are being tested\./);
-  assert.match(read('README.no.txt'), /Første generasjon \(@NDxxxx\) og LEDDim Smart 3\.0 er testet og virker\. LEDDim Smart generasjon 2 til 4, LEDDim Smart Pill, LEDDim Smart DIN, LEDDim Smart Push, Smart Plug, Smart Socket, Smart DIN 3600, HeatReg Smart, LEDDim Smart 2-pol 3\.0 og HeatReg Smart 3\.0 er under utprøving\./);
+  // Smart DIN 3600 added (2026-11-09); the other 3.0 products that can be
+  // added with those being tested, HeatReg Smart 3.0 still among them
+  // (2026-12-27).
+  assert.match(read('README.txt'), /The first generation \(@NDxxxx\) and LEDDim Smart 3\.0 have been tested and work\. LEDDim Smart generations 2 to 4, LEDDim Smart Pill, LEDDim Smart DIN, LEDDim Smart Push, Smart Plug, Smart Socket, Smart DIN 3600, HeatReg Smart, LEDDim Smart 2-pole, Master, Pill and Pill Micro 3\.0, Smart Plug 3\.0, Smart Pill ON-OFF Micro 3\.0 and HeatReg Smart 3\.0 are being tested\./);
+  assert.match(read('README.no.txt'), /Første generasjon \(@NDxxxx\) og LEDDim Smart 3\.0 er testet og virker\. LEDDim Smart generasjon 2 til 4, LEDDim Smart Pill, LEDDim Smart DIN, LEDDim Smart Push, Smart Plug, Smart Socket, Smart DIN 3600, HeatReg Smart, LEDDim Smart 2-pol, Master, Pill og Pill Micro 3\.0, Smart Plug 3\.0, Smart Pill ON-OFF Micro 3\.0 og HeatReg Smart 3\.0 er under utprøving\./);
   assert.doesNotMatch(read('README.txt') + read('README.no.txt'), /https?:|www\./, 'no URLs');
   // Two paragraphs at most, and the contributors in the manifest, not here
   // (Athom: app-store/guidelines.md, 1.3; Trond 2026-11-08).

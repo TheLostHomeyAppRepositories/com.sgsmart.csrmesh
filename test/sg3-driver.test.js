@@ -276,23 +276,23 @@ test('the manifest: LEDDim Smart 3.0, a light with the signal and the link, the 
   assert.equal(built.settings, undefined);
 });
 
-test('the texts, as Trond worded them (2026-11-06; the scan\'s 2026-11-08)', () => {
+test('the texts, as Trond worded them (2026-11-06; the scan\'s 2026-11-08; "device" where it may be another product than a dimmer, 2026-12-27)', () => {
   assert.deepEqual(no.pair.sg3Guide, {
     title: 'LEDDim Smart 3.0',
-    addFirst: 'Legg til nye dimmere i SG-appen først.',
+    addFirst: 'Legg til nye enheter i SG-appen først.',
     loginFirst: 'Trykk "Logg inn og hent" i innstillingene til SG LEDDim.',
     fetchAgain: 'Trykk "Hent på nytt" i innstillingene til SG LEDDim.',
     closeApp: 'Lukk SG-appen på telefonen.',
-    near: 'Ha Homey nær dimmerne. Søket tar rundt 10 sekunder.',
+    near: 'Ha Homey nær enhetene. Søket tar rundt 10 sekunder.',
     names: 'Vil du ha navnene fra SG-appen? Trykk "Hent på nytt" i innstillingene til SG LEDDim først.',
   });
   assert.deepEqual(en.pair.sg3Guide, {
     title: 'LEDDim Smart 3.0',
-    addFirst: 'Add new dimmers in the SG app first.',
+    addFirst: 'Add new devices in the SG app first.',
     loginFirst: 'Tap "Log in and fetch" in the SG LEDDim settings.',
     fetchAgain: 'Tap "Fetch again" in the SG LEDDim settings.',
     closeApp: 'Close the SG app on your phone.',
-    near: 'Keep Homey close to the dimmers. The search takes about 10 seconds.',
+    near: 'Keep Homey close to the devices. The search takes about 10 seconds.',
     names: 'Want the names from the SG app? Tap "Fetch again" in the SG LEDDim settings first.',
   });
   // Point 2 names the buttons as the settings page has them, in both languages.
@@ -303,14 +303,21 @@ test('the texts, as Trond worded them (2026-11-06; the scan\'s 2026-11-08)', () 
   }
   assert.deepEqual(no.pair.sg3, {
     loginFirst: 'Logg inn med SG-kontoen i innstillingene til SG LEDDim først.',
-    none: 'Fant ingen LEDDim Smart 3.0. Lukk SG-appen på telefonen. Prøv igjen nærmere en dimmer.',
+    none: 'Fant ingen LEDDim Smart 3.0. Lukk SG-appen på telefonen. Prøv igjen nærmere en enhet.',
     allAdded: 'Alle LEDDim Smart 3.0 som ble funnet, er allerede lagt til.',
   });
   assert.deepEqual(en.pair.sg3, {
     loginFirst: 'Log in with your SG account in the SG LEDDim settings first.',
-    none: 'No LEDDim Smart 3.0 found. Close the SG app on your phone. Try again closer to a dimmer.',
+    none: 'No LEDDim Smart 3.0 found. Close the SG app on your phone. Try again closer to a device.',
     allAdded: 'All LEDDim Smart 3.0 devices found have already been added.',
   });
+  // The warning when a command did not get through: the device, for it may
+  // be a plug.
+  assert.equal(no.device.sg3NotSent, 'Fikk ikke kontakt med enheten. Prøv igjen.');
+  assert.equal(en.device.sg3NotSent, 'Could not reach the device. Try again.');
+  // And the reason on the tile when it is in another home than the one fetched.
+  assert.equal(no.device.sg3OtherHome, 'Enheten er ikke i hjemmet som er hentet fra SG-kontoen.');
+  assert.equal(en.device.sg3OtherHome, 'The device is not in the home fetched from your SG account.');
   assert.equal(no.settings.account.sg3Ready, 'SG Smart 3.0: __devices__.');
   assert.equal(en.settings.account.sg3Ready, 'SG Smart 3.0: __devices__.');
   // Gone with the CSRmesh settings and the 3.0 point in the shared guide.

@@ -44,16 +44,16 @@
     },
     "sg3Guide": {
       "title": "LEDDim Smart 3.0",
-      "addFirst": "Add new dimmers in the SG app first.",
+      "addFirst": "Add new devices in the SG app first.",
       "loginFirst": "Tap \"Log in and fetch\" in the SG LEDDim settings.",
       "fetchAgain": "Tap \"Fetch again\" in the SG LEDDim settings.",
       "closeApp": "Close the SG app on your phone.",
-      "near": "Keep Homey close to the dimmers. The search takes about 10 seconds.",
+      "near": "Keep Homey close to the devices. The search takes about 10 seconds.",
       "names": "Want the names from the SG app? Tap \"Fetch again\" in the SG LEDDim settings first."
     },
     "sg3": {
       "loginFirst": "Log in with your SG account in the SG LEDDim settings first.",
-      "none": "No LEDDim Smart 3.0 found. Close the SG app on your phone. Try again closer to a dimmer.",
+      "none": "No LEDDim Smart 3.0 found. Close the SG app on your phone. Try again closer to a device.",
       "allAdded": "All LEDDim Smart 3.0 devices found have already been added."
     },
     "account": {
@@ -157,7 +157,7 @@
       "push": ", including TW: on, off and dimming. Being tested.",
       "plug": ", Smart Socket and Smart DIN 3600: being tested.",
       "thermostat": ": the temperatures, the target temperature, on and off and the preset in Homey.",
-      "sg3": ": LEDDim Smart 3.0 has been tested and works. LEDDim Smart 2-pole 3.0 and HeatReg Smart 3.0 are being tested. All need you to log in with your SG account, and HeatReg Smart 3.0 needs a LEDDim Smart 3.0 in the same home. Other 3.0 products are not supported yet.",
+      "sg3": ": LEDDim Smart 3.0 has been tested and works. LEDDim Smart 2-pole, Master, Pill and Pill Micro 3.0, Smart Plug 3.0, Smart Pill ON-OFF Micro 3.0 and HeatReg Smart 3.0 are being tested. All require login with your SG account and, except LEDDim Smart and 2-pole, one of those two in the same home. Other 3.0 products are not supported yet.",
       "other": "Other SG devices, such as Floor and Pill DALI, are not supported yet.",
       "report": "Something not working? Report it in the forum thread."
     },
@@ -202,8 +202,8 @@
     },
     "badMeshId": "The device has no valid mesh ID. Delete it and add it again.",
     "sg3NoNetwork": "Log in with your SG account in the SG LEDDim settings.",
-    "sg3OtherHome": "The dimmer is not in the home fetched from your SG account.",
-    "sg3NotSent": "Could not reach the dimmer. Try again.",
+    "sg3OtherHome": "The device is not in the home fetched from your SG account.",
+    "sg3NotSent": "Could not reach the device. Try again.",
     "sg3ThermostatOtherHome": "The thermostat is not in the home fetched from your SG account."
   },
   "notification": {
