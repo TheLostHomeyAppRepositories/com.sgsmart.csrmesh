@@ -600,6 +600,10 @@ class SGSmartApp extends Homey.App {
     this._sg3 = new Sg3Controller({
       homey: this.homey,
       network,
+      // The home's 3.0 switches: what they send is logged, no more. That
+      // log names every 3.0 device in Homey, also a HeatReg Smart 3.0.
+      switches: this._sg3Switches(),
+      homeyAddresses: () => this._sg3Devices().map((device) => device.getSg3Address()),
       // Not a HeatReg Smart 3.0 (lib/SG3ThermostatDevice.js, sg3ListensOnly):
       // the controller asks and sets these, and nothing is sent to it.
       deviceAddresses: () => this._sg3Devices().filter((device) => !(typeof device.sg3ListensOnly === 'function' && device.sg3ListensOnly()))
@@ -643,6 +647,11 @@ class SGSmartApp extends Homey.App {
     return this.account && typeof this.account.sg3Network === 'function' ? this.account.sg3Network() : null;
   }
 
+  // The 3.0 switches of that network's home (lib/account.js, sg3Switches).
+  _sg3Switches() {
+    return this.account && typeof this.account.sg3Switches === 'function' ? this.account.sg3Switches() : [];
+  }
+
   // The home key of the 3.0 network in use, or null.
   sg3HomeKey() {
     return this._sg3 ? this._sg3Home : null;
@@ -673,6 +682,7 @@ class SGSmartApp extends Homey.App {
       // The same network: its nodes may have changed (a dimmer added in the
       // SG app), and the running controller takes them as they are now.
       this._sg3.updateBridges(network.bridges);
+      this._sg3.updateSwitches(this._sg3Switches());
     }
     for (const device of this._devices()) {
       if (typeof device.updateSg3 === 'function') device.updateSg3().catch(() => {});

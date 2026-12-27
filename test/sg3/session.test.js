@@ -386,6 +386,51 @@ test('what comes in names its destination: a message, a control message (the ack
   session.close();
 });
 
+test('a part that is not taken says which message it is a part of, and whether the message ended with it', async () => {
+  const { encodeAccessMessage } = require('../../lib/sigmesh/access');
+  const { encodeMeshMessage } = require('../../lib/sigmesh/message');
+  const { decodeNetworkPdu, encodeNetworkPdu } = require('../../lib/sigmesh/network');
+  const { node, session } = link();
+  const other = new SimulatedSgNode({ netKey: NET_KEY, appKey: hex('00112233445566778899aabbccddeeff'), address: 0x0009, via: node });
+  const seen = [];
+  session.on('ignored', ({ src, reason, segmented, seqAuth, done }) => seen.push({ src, reason, segmented, seqAuth, done }));
+  session.on('incomplete', ({ src, seqAuth }) => seen.push({ src, part: seqAuth }));
+  await session.start({ passAll: true });
+  const parts = (sender, firstSeq) => {
+    sender.seq = firstSeq;
+    return encodeMeshMessage({
+      accessPayload: encodeAccessMessage({ opcode: 0xf00ee8, parameters: Buffer.alloc(20, 0x5a) }),
+      key: sender.appKey, keyKind: 'application', src: sender.address, dst: GROUP, netKey: sender.netKey, ivIndex: sender.txIvIndex, ttl: sender.ttl,
+      allocateSeq: () => sender.seq++, long: false,
+    });
+  };
+  const onceMore = (sender, pdu) => encodeNetworkPdu({
+    networkKey: sender.netKey, ivIndex: sender.txIvIndex, ctl: false, ttl: sender.ttl, seq: sender.seq++, src: sender.address, dst: GROUP,
+    transportPdu: decodeNetworkPdu({ networkKey: sender.netKey, ivIndex: sender.txIvIndex, pdu }).transportPdu,
+  });
+  // From the node: a part, the same part again, and a part of an older message.
+  const older = parts(node, 0x100);
+  const newer = parts(node, 0x200);
+  node.forward(GROUP, newer[0]);
+  node.forward(GROUP, onceMore(node, newer[0]));
+  node.forward(GROUP, onceMore(node, older[1]));
+  // From a node with another key: whole with its last part, and it does not open.
+  for (const pdu of parts(other, 0x300)) other.forward(GROUP, pdu);
+  // And one in one part that does not open: it is a part of no longer message.
+  other.localChange({ on: true, level: 10 });
+  await settle();
+  assert.deepEqual(seen.slice(0, 6), [
+    { src: NODE, part: 0x200 },
+    { src: NODE, reason: 'segment 0 already received', segmented: true, seqAuth: 0x200, done: false },
+    { src: NODE, reason: 'segment of an older message', segmented: true, seqAuth: 0x100, done: false },
+    { src: 0x0009, part: 0x300 },
+    { src: 0x0009, part: 0x300 },
+    { src: 0x0009, reason: 'AID does not match our AppKey', segmented: true, seqAuth: 0x300, done: true },
+  ]);
+  assert.deepEqual({ ...seen[6], reason: null }, { src: 0x0009, reason: null, segmented: false, seqAuth: null, done: false });
+  session.close();
+});
+
 test('a beacon that is not read is said once per kind: another type, or one that does not authenticate', async () => {
   const { buildSecureNetworkBeacon } = require('../../lib/sigmesh/beacon');
   const { session } = link({ node: { beacon: false } });
