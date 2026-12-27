@@ -39,16 +39,18 @@ test('bad level or node address throws', () => {
 });
 
 test('status reply (kind 0x09): power and level', () => {
-  assert.deepEqual(sg.parseSgStatus(hex('09 01 73 73 7f ff 01 35 19 00')), { kind: 0x09, on: true, level: 53 });
+  assert.deepEqual(sg.parseSgStatus(hex('09 01 73 73 7f ff 01 35 19 00')), { kind: 0x09, on: true, level: 53, power: 1 });
   // Off at level 100: the level is kept while off.
-  assert.deepEqual(sg.parseSgStatus(hex('09 01 00 00 7f ff 00 64 19')), { kind: 0x09, on: false, level: 100 });
+  assert.deepEqual(sg.parseSgStatus(hex('09 01 00 00 7f ff 00 64 19')), { kind: 0x09, on: false, level: 100, power: 0 });
   // Power on but level 0 is shown as off, as HA does.
-  assert.deepEqual(sg.parseSgStatus(hex('09 01 00 00 7f ff 01 00 19')), { kind: 0x09, on: false, level: 0 });
+  assert.deepEqual(sg.parseSgStatus(hex('09 01 00 00 7f ff 01 00 19')), { kind: 0x09, on: false, level: 0, power: 1 });
+  // The power byte is given as it came, whatever it is.
+  assert.deepEqual(sg.parseSgStatus(hex('09 01 00 00 7f ff 64 00 19')), { kind: 0x09, on: false, level: 0, power: 100 });
 });
 
 test('status broadcast (kind 0x03), after a local change', () => {
-  assert.deepEqual(sg.parseSgStatus(hex('03 a6 84 ff ff 01 1e 19')), { kind: 0x03, on: true, level: 30 });
-  assert.deepEqual(sg.parseSgStatus(hex('03 a6 84 ff ff 00 1e 19')), { kind: 0x03, on: false, level: 30 });
+  assert.deepEqual(sg.parseSgStatus(hex('03 a6 84 ff ff 01 1e 19')), { kind: 0x03, on: true, level: 30, power: 1 });
+  assert.deepEqual(sg.parseSgStatus(hex('03 a6 84 ff ff 00 1e 19')), { kind: 0x03, on: false, level: 30, power: 0 });
 });
 
 test('other kinds, short payloads and impossible levels are not a status', () => {

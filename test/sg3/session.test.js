@@ -115,7 +115,7 @@ test('setLevel: two segments, four writes of at most 20 bytes, acknowledged, act
 test('getStatus: the segmented reply is matched, parsed and acknowledged', async () => {
   const { node, session, client } = link({ node: { on: true, level: 53 } });
   await session.start({ listen: [GROUP] });
-  assert.deepEqual(await client.getStatus(NODE), { on: true, level: 53 });
+  assert.deepEqual(await client.getStatus(NODE), { on: true, level: 53, power: 1 });
   await settle();
   assert.equal(node.acksFromClient.length, 1);
   assert.equal(node.acksFromClient[0].blockAck, 0b11);
@@ -127,7 +127,7 @@ test('a status after a local change arrives through the group', async () => {
   await session.start({ listen: [GROUP] });
   const heard = new Promise((resolve) => client.once('status', resolve));
   node.localChange({ on: false, level: 30 });
-  assert.deepEqual(await heard, { node: NODE, kind: 0x03, on: false, level: 30 });
+  assert.deepEqual(await heard, { node: NODE, kind: 0x03, on: false, level: 30, power: 0 });
   session.close();
 });
 
@@ -136,7 +136,7 @@ test('commands in parallel do not mix their writes', async () => {
   await session.start({ listen: [GROUP] });
   const [set, status] = await Promise.all([client.setLevel(NODE, 70), client.getStatus(NODE)]);
   assert.equal(set.acked, true);
-  assert.deepEqual(status, { on: true, level: 70 });
+  assert.deepEqual(status, { on: true, level: 70, power: 1 });
   assert.ok(!node.events.some((e) => e.startsWith('replay')));
   session.close();
 });
@@ -313,7 +313,7 @@ test('a 0x09 reply with another TID is not taken as the answer', async () => {
     node.publish(src, Buffer.from([0x09, 0x01, 0x00, 0x00, src >>> 8, src & 0xff, 0, 99, 0x19, 0x00]));
     onCommand(src, message);
   };
-  assert.deepEqual(await client.getStatus(NODE), { on: true, level: 44 });
+  assert.deepEqual(await client.getStatus(NODE), { on: true, level: 44, power: 1 });
   session.close();
 });
 
@@ -366,7 +366,7 @@ test('passAll: an empty reject list, confirmed, and then a status to any address
   assert.deepEqual(node.filter, { type: proxy.FILTER_REJECT_LIST, addresses: new Set() });
   const heard = new Promise((resolve) => client.once('status', resolve));
   node.localChange({ on: true, level: 60 });
-  assert.deepEqual(await heard, { node: NODE, kind: 0x03, on: true, level: 60 });
+  assert.deepEqual(await heard, { node: NODE, kind: 0x03, on: true, level: 60, power: 1 });
   session.close();
 });
 
@@ -409,7 +409,7 @@ test('a status reply longer than the specification allows, in one notification o
     session.on('detail', (line) => logs.push(line));
     session.on('disconnect', (reason) => disconnects.push(reason));
     await session.start({ passAll: true });
-    assert.deepEqual(await client.getStatus(NODE), { on: true, level: 55 });
+    assert.deepEqual(await client.getStatus(NODE), { on: true, level: 55, power: 1 });
     assert.deepEqual(disconnects, []);
     // F0 E8 0E and 22 bytes, unsegmented: a network PDU of 43 bytes.
     assert.ok(logs.includes(`proxy in: network PDU, 43 bytes in ${frames} notification(s), the longest ${longest} bytes`), logs.join('\n'));

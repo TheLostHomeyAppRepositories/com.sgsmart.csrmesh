@@ -48,7 +48,7 @@ const home = (extra = {}) => ({
   devices: [
     { meshId: 0x0003, type: 3080, name: 'Made-up stue', certain: true },
     { meshId: 0x0004, type: 3081, name: null, certain: true },
-    { meshId: 0x0005, type: 3026, name: 'Made-up pill', certain: true },     // a 3.0 Pill: later
+    { meshId: 0x0005, type: 3099, name: 'Made-up other', certain: true },    // a 3.0 type not known here
     { meshId: 0x8001, type: 3080, name: null, certain: false },              // no id of its own
     { meshId: 0x8006, type: 3080, name: null, certain: true },               // outside the node range
     { meshId: 0x0007, type: 3080, name: null, certain: true },
@@ -65,9 +65,9 @@ async function fetchedApp(homes) {
   return app;
 }
 
-test('the 3.0 types this build adds: the two dimmers, in LEDDim Smart 3.0, and HeatReg Smart 3.0, in its own driver, never a bridge', () => {
-  assert.deepEqual(Object.keys(SG3_PRODUCTS), ['3021', '3080', '3081']);
-  assert.deepEqual(Object.values(SG3_PRODUCTS).map((product) => product.driver), ['sg3_thermostat', 'sg3_dimmer', 'sg3_dimmer']);
+test('the 3.0 types this build adds: HeatReg Smart 3.0, in its own driver, never a bridge; every other one in LEDDim Smart 3.0 (test/sg3-products.test.js)', () => {
+  assert.deepEqual(Object.keys(SG3_PRODUCTS), ['3002', '3007', '3014', '3016', '3021', '3023', '3026', '3080', '3081']);
+  assert.deepEqual(Object.entries(SG3_PRODUCTS).filter(([, product]) => product.driver !== 'sg3_dimmer').map(([type]) => type), ['3021']);
   assert.deepEqual(SG3_PRODUCTS[3021], { name: 'HeatReg Smart 3.0', driver: 'sg3_thermostat', bridge: false });
 });
 
@@ -79,15 +79,15 @@ test('the network: the home\'s key, both keys in small letters, and only its cer
     appKey: APP_KEY,
     devices: [{ meshId: 0x0003, type: 3080, name: 'Made-up stue' }, { meshId: 0x0004, type: 3081, name: null }],
     addresses: [0x0003, 0x0004, 0x0005, 0x0007, 0x8001, 0x8006],
-    // The dimmers may carry the link; the Pill (3026) is not a type this
-    // build knows, and the uncertain ones say nothing.
+    // The dimmers may carry the link; type 3099 is not a type this build
+    // knows, and the uncertain ones say nothing.
     bridges: [0x0003, 0x0004],
   });
   assert.ok(app.logs.includes('[SG account] SG Smart 3.0: 7 device(s), 3 certain with an id from 0x0001 to 0x7f7f, '
     + '2 of a type this build adds; 1 home(s) with a 3.0 network, 1 home key(s)'), app.logs.join('\n'));
   // The certain dimmer outside the node range is left out, and the log says
-  // so; the uncertain ones, the 3.0 Pill and the type 101 device are not
-  // named.
+  // so; the uncertain ones, the type not known here and the type 101 device
+  // are not named.
   assert.deepEqual(app.logs.filter((line) => line.includes('left out')),
     ['[SG account] SG Smart 3.0: type 3080 with 0x8006 left out: not from 0x0001 to 0x7f7f']);
 });
@@ -102,26 +102,26 @@ test('at most five lines for 3.0 dimmers left out for their id, then one with ho
 
 test('the 3.0 types not known here, counted in a line of their own, only as a check: most first, at most eight, no names or ids', async () => {
   const unknown = (types) => types.map((type, i) => ({ meshId: 0x0100 + i, type, name: `Made-up ${i}`, certain: i % 2 === 0 }));
-  // home() has one 3.0 Pill (3026); the dimmers are known here.
+  // home() has one device of a type not known here (3099); the dimmers are known.
   const one = await fetchedApp([home()]);
   assert.deepEqual(one.logs.filter((line) => line.includes('not known here')),
-    ['[SG account] SG Smart 3.0 types not known here (only counted): 1 of type 3026'], one.logs.join('\n'));
+    ['[SG account] SG Smart 3.0 types not known here (only counted): 1 of type 3099'], one.logs.join('\n'));
   // Every home's, certain or not; by how many, then by type; eight shown.
   const other = {
     homeKey: OTHER_HOME_KEY, passphrase: null, netKey: null, appKey: null, locationId: null,
-    devices: unknown([3008, 3007, 3006, 3005]),
+    devices: unknown([3008, 3009, 3006, 3005]),
   };
-  const many = await fetchedApp([home({ devices: [...home().devices, ...unknown([3090, 3085, 3090, 3001, 3085, 3090, 3002, 3003, 3004])] }), other]);
+  const many = await fetchedApp([home({ devices: [...home().devices, ...unknown([3090, 3085, 3090, 3001, 3085, 3090, 3010, 3003, 3004])] }), other]);
   const lines = many.logs.filter((line) => line.includes('not known here'));
   assert.deepEqual(lines, ['[SG account] SG Smart 3.0 types not known here (only counted): 3 of type 3090, 2 of type 3085, '
-    + '1 of type 3001, 1 of type 3002, 1 of type 3003, 1 of type 3004, 1 of type 3005, 1 of type 3006, and 3 more of 3 other type(s)'],
+    + '1 of type 3001, 1 of type 3003, 1 of type 3004, 1 of type 3005, 1 of type 3006, 1 of type 3008, and 3 more of 3 other type(s)'],
   many.logs.join('\n'));
   assert.doesNotMatch(lines[0], /Made-up|0x/);
   // The line before it is as in 2.8.0.
   const at = many.logs.indexOf(lines[0]);
   assert.match(many.logs[at - 1], /^\[SG account\] SG Smart 3\.0: 20 device\(s\), /);
   // None when every 3.0 type is known here, and no 3.0 line at all without 3.0.
-  const known = await fetchedApp([home({ devices: home().devices.filter((device) => device.type !== 3026) })]);
+  const known = await fetchedApp([home({ devices: home().devices.filter((device) => device.type !== 3099) })]);
   assert.ok(!known.logs.some((line) => line.includes('not known here')), known.logs.join('\n'));
   const none = await fetchedApp([home({ devices: [{ meshId: 0x8010, type: 101, name: null, certain: true }] })]);
   assert.ok(!none.logs.some((line) => line.startsWith('[SG account] SG Smart 3.0')), none.logs.join('\n'));

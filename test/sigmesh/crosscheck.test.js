@@ -88,7 +88,10 @@ reference.received.forEach((c) => {
     const last = results[results.length - 1];
     assert.equal(last.kind, 'complete');
     assert.equal(last.message.opcode, sg.OP_SG_STATUS);
-    assert.deepEqual(sg.parseSgStatus(last.message.parameters), c.status);
+    // The Python side has the kind, on and the level; the power byte as it
+    // came is in ours alone.
+    const { kind, on, level } = sg.parseSgStatus(last.message.parameters);
+    assert.deepEqual({ kind, on, level }, c.status);
 
     if (c.ack) {
       assert.deepEqual(last.ack, { seqZero: c.ack.seqZero, blockAck: 2 ** c.networkPdus.length - 1 });

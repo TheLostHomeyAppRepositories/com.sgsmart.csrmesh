@@ -855,7 +855,7 @@ test('the groups: those that can be added first, the most first, then not suppor
     { product: 'Smart Plug', count: 1, state: 'recalled' },
     { product: null, count: 1, state: 'other' },
   ]);
-  const sg3 = [3080, 3021, 3080, 3026].map((type) => ({ type }));
+  const sg3 = [3080, 3021, 3080, 3099].map((type) => ({ type }));
   assert.deepEqual(productGroups(sg3, { sg3: true, driverName }), [
     { product: 'LEDDim Smart 3.0', count: 2, state: 'add', driver: 'LEDDim Smart 3.0', same: true },
     { product: 'HeatReg Smart 3.0', count: 1, state: 'add', driver: 'HeatReg Smart 3.0', same: true },

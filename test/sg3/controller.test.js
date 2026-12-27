@@ -124,7 +124,7 @@ test('the filter lets everything through, and a status to 0xFFFF from a node beh
   clock.pastBlock();
   const heard = new Promise((resolve) => controller.once('status', resolve));
   behind.localChange({ on: false, level: 25 });
-  assert.deepEqual(await heard, { node: 0x0005, kind: 0x03, on: false, level: 25 });
+  assert.deepEqual(await heard, { node: 0x0005, kind: 0x03, on: false, level: 25, power: 0 });
   assert.ok(logs.includes('status 0x0005 (by itself): off 25'));
   await controller.stop();
 });
@@ -146,7 +146,7 @@ test('for 4 s after a command to a node, a status from it is held back and count
   clock.pastBlock();
   const heard = new Promise((resolve) => controller.once('status', resolve));
   behind.localChange({ on: true, level: 27 });
-  assert.deepEqual(await heard, { node: 0x0005, kind: 0x03, on: true, level: 27 });
+  assert.deepEqual(await heard, { node: 0x0005, kind: 0x03, on: true, level: 27, power: 1 });
   controller.logSummary();
   assert.ok(logs.some((line) => line.includes(`(other nodes 0, held back ${before + 1})`)), logs.join('\n'));
   await controller.stop();
@@ -184,7 +184,7 @@ test('held: a status held back by the block makes the node be asked once when th
   clock.pastBlock();
   const answered = new Promise((resolve) => controller.once('status', resolve));
   asks.runLast();
-  assert.deepEqual(await answered, { node: 0x0005, kind: 0x09, on: true, level: 26 });
+  assert.deepEqual(await answered, { node: 0x0005, kind: 0x09, on: true, level: 26, power: 1 });
   assert.ok(logs.includes('0x0005: a status came within the block, asking once'), logs.join('\n'));
   assert.equal(logs.filter((line) => line.endsWith('asking once')).length, 1);
   await controller.stop();
@@ -218,7 +218,7 @@ test('the reserve: to 0xFFFF with the node in the payload, nothing to acknowledg
   assert.deepEqual(sent(await controller.setLevel(0x0005, 35)), { acked: undefined, segments: 2, writes: 4 });
   assert.equal(behind.level, 35);
   clock.pastBlock();
-  assert.deepEqual(await controller.getStatus(0x0005), { on: true, level: 35 });
+  assert.deepEqual(await controller.getStatus(0x0005), { on: true, level: 35, power: 1 });
   assert.ok(logs.some((line) => /commands to 0xffff$/.test(line)), logs.join('\n'));
   assert.ok(logs.some((line) => /^0x0005 level 35 to 0xffff on link #1: 2 segment\(s\), 4 write\(s\) .*acked not asked/.test(line)), logs.join('\n'));
   await controller.stop();
@@ -674,7 +674,7 @@ test('a proxy that may not be a bridge is let go, and the next one is used', asy
   const dimmer = new SimulatedSgNode({ netKey, appKey, address: 0x0003, on: true, level: 40, statusGroup: 0xffff });
   const homey = fakeHomey({ adverts: (calls) => [advert(gateway, { uuid: 'gateway', rssi: -40, calls }), advert(dimmer, { uuid: 'dimmer', rssi: -70, calls })] });
   const { controller, logs } = controllerFor(homey, { network: { ...NETWORK, addresses: [0x0003, 0x0009], bridges: [0x0003] } });
-  assert.deepEqual(await controller.getStatus(0x0003), { on: true, level: 40 });
+  assert.deepEqual(await controller.getStatus(0x0003), { on: true, level: 40, power: 1 });
   assert.deepEqual(homey.calls.connect, ['gateway', 'dimmer']);
   assert.ok(logs.some((line) => /proxy …eway \(-40 dBm\) failed: 0x0009 may not be a bridge$/.test(line)), logs.join('\n'));
   assert.equal(homey.store.get(`sg3Proxy:${NETWORK_ID}`), 'dimmer');
