@@ -3,9 +3,11 @@
 // "Turned on from the wall" and "Turned off from the wall": the Flow cards
 // for a dimmer that was turned on or off from outside Homey. The rule
 // (lib/localChange.js), the first generation dimmer that tells it of its
-// commands and statuses (lib/SGDeviceBase.js), and the app that gives the
-// dimmer the held link and triggers the card (app.js). A stand-in bridge;
-// made-up ids, passphrase and location id.
+// commands and statuses (lib/SGDeviceBase.js), the LEDDim Smart 3.0 that
+// does the same (lib/SG3Device.js, with the held link from
+// lib/sg3/controller.js), and the app that gives the first generation
+// dimmer the held link and triggers the card (app.js). A stand-in bridge and
+// controller; made-up ids, passphrase, home key and location id.
 // Run with: node --test test/*.test.js
 
 const test = require('node:test');
@@ -18,7 +20,10 @@ const fake = require('./helpers/fake-homey');
 fake.install();
 
 const { LocalChange, QUIET_MS } = require('../lib/localChange');
+const { EventEmitter } = require('events');
 const SGMeshDevice = require('../lib/SGDeviceBase');
+const SG3Device = require('../lib/SG3Device');
+const { Sg3Controller } = require('../lib/sg3/controller');
 const SGGroupDevice = require('../drivers/sg_group/device');
 const SGSmartApp = require('../app');
 
@@ -116,6 +121,17 @@ test('the rule: nothing is a change while a command is being sent, however long 
   assert.equal(local.status(false, { link: 1 }), 'off');
 });
 
+test('the rule: a clock set back while a command is being sent: the wait is counted from the new time', () => {
+  const clock = { at: 5000000 };
+  const local = new LocalChange({ now: () => clock.at });
+  local.command();
+  clock.at -= 3600000;
+  assert.equal(local.status(false, { link: 1, busy: true }), null);
+  clock.at += QUIET_MS;
+  assert.equal(local.status(false, { link: 1 }), null, 'counted from here');
+  assert.equal(local.status(true, { link: 1 }), 'on');
+});
+
 test('the rule: the wait after a command is 3 s at least, longer when asked for, and starts again after a clock set back', () => {
   assert.equal(QUIET_MS, 3000);
   assert.equal(new LocalChange({ quietMs: 100 }).quietMs, QUIET_MS);
@@ -132,6 +148,68 @@ test('the rule: the wait after a command is 3 s at least, longer when asked for,
   clock.at += 1;
   local.status(false, { link: 1 });
   assert.equal(local.status(true, { link: 1 }), 'on');
+});
+
+test('the rule: an answer to a question is never a change, and the next change is counted from it', () => {
+  const { local, clock } = rule();
+  local.status(false, { link: 1 });
+  clock.at += 1000;
+  assert.equal(local.status(true, { link: 1, answer: true }), null, 'when it changed is not known');
+  clock.at += 1000;
+  assert.equal(local.status(true, { link: 1 }), null, 'counted from the answer');
+  clock.at += 1000;
+  assert.equal(local.status(false, { link: 1 }), 'off');
+});
+
+test('the rule: after a command the dimmer acknowledged, with no status after the wait, the next change is counted from what was sent', () => {
+  const { local, clock } = rule();
+  local.command();
+  local.sent({ on: false, link: 1 });
+  clock.at += 3600000;
+  assert.equal(local.status(true, { link: 1 }), 'on', 'an hour later, at the wall switch');
+  assert.equal(local.status(true, { link: 1 }), null, 'once');
+  // The same state as was sent is no change; and what was sent counts once only.
+  local.command();
+  local.sent({ on: true, link: 1 });
+  clock.at += QUIET_MS;
+  assert.equal(local.status(true, { link: 1 }), null);
+  local.status(true);
+  assert.equal(local.status(false, { link: 1 }), null, 'a status with no link held in between: counted from anew');
+});
+
+test('the rule: what was sent is not counted from within the wait, on another link, after a newer command, or when it was not acknowledged', () => {
+  const sentOff = () => {
+    const { local, clock } = rule();
+    local.command();
+    local.sent({ on: false, link: 1 });
+    return { local, clock };
+  };
+  let { local, clock } = sentOff();
+  clock.at += QUIET_MS - 1;
+  assert.equal(local.status(true, { link: 1 }), null, 'within the wait');
+  clock.at += 1;
+  assert.equal(local.status(true, { link: 1 }), 'on', 'and still counted from after it');
+  ({ local, clock } = sentOff());
+  clock.at += 60000;
+  assert.equal(local.status(true, { link: 2 }), null, 'another link');
+  ({ local, clock } = sentOff());
+  local.command();
+  local.sent();
+  clock.at += 60000;
+  assert.equal(local.status(true, { link: 1 }), null, 'a newer command, not acknowledged');
+  ({ local, clock } = sentOff());
+  clock.at += 4000;
+  assert.equal(local.status(true, { link: 1, answer: true }), null, 'an answer after the wait is where it is counted from');
+  clock.at += 60000;
+  assert.equal(local.status(false, { link: 1 }), 'off');
+  // Not a state and a link: nothing to count from.
+  for (const known of [{ on: false }, { link: 1 }, { on: 'off', link: 1 }, { on: false, link: null }]) {
+    const fresh = rule();
+    fresh.local.command();
+    fresh.local.sent(known);
+    fresh.clock.at += 60000;
+    assert.equal(fresh.local.status(true, { link: 1 }), null);
+  }
 });
 
 // ------------------------------------------------- measured with dimmers
@@ -151,16 +229,20 @@ const ms = (clock) => {
 // often between the times given, and for 30 s after the last (a first
 // generation dimmer on a held link; how often is assumed), or null when a
 // status comes only as given (3.0).
-function replay(events, { quietMs, freshMs = Infinity, every = null }) {
+// acked: a 'sent' with on or off is told as acknowledged, with what was sent.
+// answers: false leaves out the statuses marked 'answer'.
+function replay(events, {
+  quietMs, freshMs = Infinity, every = null, acked = false, answers = true,
+}) {
   let now = 0;
   const local = new LocalChange({ now: () => now, quietMs, freshMs });
   const changes = [];
   let on = null;
   let heardAt = null;
   let busy = false;
-  const hear = (at, value, clock = 'between') => {
+  const hear = (at, value, clock = 'between', answer = false) => {
     now = at;
-    const change = local.status(value, { link: 1, busy });
+    const change = local.status(value, { link: 1, busy, answer });
     if (change) changes.push([change, clock]);
     on = value;
     heardAt = at;
@@ -169,14 +251,15 @@ function replay(events, { quietMs, freshMs = Infinity, every = null }) {
     if (!every || on === null) return;
     while (heardAt + every < until) hear(heardAt + every, on);
   };
-  for (const [clock, what, value] of events) {
+  for (const [clock, what, value, answer] of events) {
+    if (answer === 'answer' && !answers) continue;
     const at = ms(clock);
     again(at);
     now = at;
     if (what === 'status') {
-      hear(at, value, clock);
+      hear(at, value, clock, answer === 'answer');
     } else if (what === 'sent') {
-      local.sent();
+      local.sent(acked && typeof value === 'boolean' ? { on: value, link: 1 } : null);
       busy = false;
     } else {
       local.command();
@@ -227,22 +310,23 @@ const GEN1_OTHER = [
 // The LEDDim Smart 3.0: off from Homey before the trial, then on and off at
 // the wall switch, from Homey, and from the SG app on a phone. After each
 // command from Homey the dimmer's own status, and about 4 s after the
-// sending its answer to this app's question.
+// sending its answer to this app's question. Each command was acknowledged:
+// 'sent' has what was sent, on or off.
 const SG3 = [
   ['10:07:01.917', 'sending'], // Homey, off
-  ['10:07:02.257', 'sent'],
+  ['10:07:02.257', 'sent', false],
   ['10:07:02.332', 'status', false],
-  ['10:07:06.008', 'status', false], // the answer
+  ['10:07:06.008', 'status', false, 'answer'],
   ['10:10:01.545', 'status', true], // the wall switch
   ['10:10:12.945', 'status', false], // the wall switch
   ['10:11:20.017', 'sending'], // Homey, on
-  ['10:11:20.897', 'sent'],
+  ['10:11:20.897', 'sent', true],
   ['10:11:21.009', 'status', true],
-  ['10:11:24.910', 'status', true], // the answer
+  ['10:11:24.910', 'status', true, 'answer'],
   ['10:12:01.947', 'sending'], // Homey, off
-  ['10:12:02.032', 'sent'],
+  ['10:12:02.032', 'sent', false],
   ['10:12:02.192', 'status', false],
-  ['10:12:06.009', 'status', false], // the answer
+  ['10:12:06.009', 'status', false, 'answer'],
   ['10:13:09.721', 'status', true], // the phone
   ['10:13:58.809', 'status', false], // the phone
 ];
@@ -270,15 +354,22 @@ test('measured: the dimmer\'s status after a command came 1.5 s after the sendin
 });
 
 test('measured, 3.0: with a wait of 3 s the wall switch and the phone are changes, each once, and Homey never is', () => {
-  assert.deepEqual(replay(SG3, { quietMs: 3000 }), [
-    ['on', '10:10:01.545'], ['off', '10:10:12.945'], ['on', '10:13:09.721'], ['off', '10:13:58.809'],
-  ]);
+  const outside = [['on', '10:10:01.545'], ['off', '10:10:12.945'], ['on', '10:13:09.721'], ['off', '10:13:58.809']];
+  assert.deepEqual(replay(SG3, { quietMs: 3000, acked: true }), outside);
+  // Counted from the answer alone, and from what was sent alone (no answer came).
+  assert.deepEqual(replay(SG3, { quietMs: 3000 }), outside);
+  assert.deepEqual(replay(SG3, { quietMs: 3000, acked: true, answers: false }), outside);
 });
 
-test('measured, 3.0: with a wait of 5 s the answer 4 s after a command is not kept, and the first press after a command from Homey is no change', () => {
-  // A 3.0 dimmer sends a status only when it changes or is asked, so the
-  // answer is the only status the next change can be counted from.
+test('measured, 3.0: with a wait of 5 s the answer 4 s after a command is not kept, and counted from the answer alone the first press after a command from Homey is no change', () => {
+  // A 3.0 dimmer sends a status only when it changes or is asked, so with
+  // nothing known of what was sent, the answer is the only status the next
+  // change can be counted from.
   assert.deepEqual(replay(SG3, { quietMs: 5000 }), [['off', '10:10:12.945'], ['off', '10:13:58.809']]);
+});
+
+test('measured, 3.0: with neither an answer nor what was sent, only the second press after a command is a change', () => {
+  assert.deepEqual(replay(SG3, { quietMs: 3000, answers: false }), [['off', '10:10:12.945'], ['off', '10:13:58.809']]);
 });
 
 // ------------------------------------------- the first generation dimmer
@@ -514,6 +605,398 @@ test('first generation: another home\'s dimmer with the same id is not this dimm
   assert.deepEqual(told, []);
 });
 
+// ------------------------------------------------------ the 3.0 dimmer
+
+const HOME_KEY = '0a1b2c3d4e5f';
+const BY_ITSELF = 0x03;
+const ANSWER = 0x09;
+
+// A LEDDim Smart 3.0 (or, with dim: false, a device that is on and off
+// only) on held link 1, with what the app was told of in told. The
+// controller acknowledges a level unless controller.result says otherwise.
+async function dimmer3({ dim = true } = {}) {
+  const sent = [];
+  const told = [];
+  const controller = Object.assign(new EventEmitter(), {
+    start() {},
+    link: 1,
+    heldLink: () => controller.link,
+    result: { acked: true },
+    setLevel: async (node, level) => {
+      sent.push(level);
+      if (controller.hold) await controller.hold;
+      if (controller.fails) throw new Error('made-up: no link');
+      return controller.result;
+    },
+    getStatus: async () => ({ on: false, level: 0 }),
+  });
+  const app = { sg3: () => controller, sg3HomeKey: () => HOME_KEY, localChange: (device, change) => told.push(change) };
+  const homey = fake.fakeHomey(app);
+  const device = new SG3Device({ homey, data: { id: `sig:${HOME_KEY}:0003` }, store: { sg3Type: dim ? 3080 : 3002 } });
+  if (!dim) device.hasCapability = (capability) => capability !== 'dim';
+  device.registerMultipleCapabilityListener = (capabilities, listener) => { device.listener = listener; };
+  await device.onInit();
+  const clock = { at: START };
+  if (device._local) device._local.now = () => clock.at;
+  const status = (on, kind = BY_ITSELF) => controller.emit('status', {
+    node: 0x0003, on, level: 25, power: on ? 1 : 0, kind,
+  });
+  return {
+    device, controller, homey, sent, told, clock, status,
+  };
+}
+
+test('3.0: off from Siri, and on at the wall switch an hour later, is told once', async () => {
+  const {
+    device, sent, told, clock, status,
+  } = await dimmer3();
+  status(true, ANSWER); // asked when the link came up
+  await device.listener({ onoff: false });
+  await tick();
+  assert.deepEqual(sent, [0]);
+  // The dimmer's own status within 4 s of the command never reaches the
+  // device; its answer to the app's question does, 4 s after the command.
+  clock.at += 4000;
+  status(false, ANSWER);
+  assert.deepEqual(told, []);
+  clock.at += 3600000;
+  status(true);
+  assert.deepEqual(told, ['on']);
+  status(true);
+  status(true, ANSWER);
+  assert.deepEqual(told, ['on'], 'once');
+  assert.ok(device.logs.includes('turned on from outside Homey: the Flow card for it is triggered'), device.logs.join('\n'));
+});
+
+test('3.0: the same when no answer comes after the command: counted from what was sent and acknowledged', async () => {
+  const {
+    device, sent, told, clock, status,
+  } = await dimmer3();
+  status(true, ANSWER);
+  await device.listener({ onoff: false });
+  await tick();
+  assert.deepEqual(sent, [0]);
+  clock.at += 3600000;
+  status(true);
+  assert.deepEqual(told, ['on']);
+  status(true);
+  assert.deepEqual(told, ['on'], 'once');
+  clock.at += 60000;
+  status(false);
+  assert.deepEqual(told, ['on', 'off']);
+});
+
+test('3.0: on and off from Homey are not told, also when the dimmer\'s own status after the command reaches the device', async () => {
+  const {
+    device, homey, sent, told, clock, status,
+  } = await dimmer3();
+  status(false, ANSWER);
+  await device.listener({ onoff: true });
+  homey.runAll();
+  await tick();
+  assert.deepEqual(sent, [101]);
+  clock.at += 112;
+  status(true);
+  clock.at += 3900;
+  status(true, ANSWER);
+  clock.at += 30000;
+  await device.listener({ dim: 0.4 });
+  await tick();
+  clock.at += 2999;
+  status(true);
+  await device.listener({ onoff: false });
+  await tick();
+  clock.at += 160;
+  status(false);
+  clock.at += 2839;
+  status(false);
+  assert.deepEqual(sent, [101, 40, 0]);
+  assert.deepEqual(told, []);
+  clock.at += 60000;
+  status(true);
+  assert.deepEqual(told, ['on'], 'and the wall switch after them is');
+});
+
+test('3.0: "on" from Siri to a dimmer that is on sends nothing, and the press on the wall switch after it is told', async () => {
+  const {
+    device, sent, told, clock, status,
+  } = await dimmer3();
+  status(true, ANSWER);
+  await device.listener({ onoff: true });
+  await tick();
+  assert.deepEqual(sent, []);
+  assert.ok(device.logs.includes('"on" while on: nothing sent'));
+  clock.at += 1000;
+  status(false);
+  assert.deepEqual(told, ['off'], 'nothing was sent, so what was known still is');
+});
+
+test('3.0: only a status the dimmer sends by itself is told; an answer that says another state is where the next is counted from', async () => {
+  const { told, clock, status } = await dimmer3();
+  status(false, ANSWER);
+  clock.at += 60000;
+  status(true, ANSWER);
+  assert.deepEqual(told, [], 'when it changed is not known');
+  clock.at += 60000;
+  status(true);
+  assert.deepEqual(told, []);
+  status(false);
+  assert.deepEqual(told, ['off']);
+});
+
+test('3.0: a command that is being sent, however long, and 3 s after: nothing is told', async () => {
+  const {
+    device, controller, sent, told, clock, status,
+  } = await dimmer3();
+  status(false, ANSWER);
+  let release;
+  controller.hold = new Promise((resolve) => { release = resolve; });
+  await device.listener({ onoff: true, dim: 0.5 });
+  await tick();
+  assert.deepEqual(sent, [50]);
+  clock.at += 20000;
+  status(false);
+  status(true);
+  assert.deepEqual(told, [], 'while it is being sent');
+  release();
+  await tick();
+  clock.at += 2999;
+  status(false);
+  assert.deepEqual(told, [], 'within 3 s of the sending');
+  clock.at += 1;
+  status(true);
+  assert.deepEqual(told, [], 'counted from here');
+  clock.at += 1000;
+  status(false);
+  assert.deepEqual(told, ['off']);
+});
+
+test('3.0: a command that was not acknowledged, or not sent, leaves nothing to count from: the first press after it is not told, the next is', async () => {
+  for (const how of ['not acknowledged', 'no ack asked for', 'not sent']) {
+    const {
+      device, controller, told, clock, status,
+    } = await dimmer3();
+    status(true, ANSWER);
+    if (how === 'not acknowledged') controller.result = { acked: false };
+    if (how === 'no ack asked for') controller.result = {};
+    if (how === 'not sent') controller.fails = true;
+    await device.listener({ onoff: false });
+    await tick();
+    clock.at += 60000;
+    status(true);
+    assert.deepEqual(told, [], how);
+    clock.at += 60000;
+    status(false);
+    assert.deepEqual(told, ['off'], how);
+  }
+});
+
+test('3.0: a command a newer one took the place of is no longer being sent, and the newer one\'s state is what is counted from', async () => {
+  const {
+    device, controller, told, clock, status,
+  } = await dimmer3();
+  status(false, ANSWER);
+  const results = [{ superseded: true }, { acked: true }];
+  controller.setLevel = async () => results.shift();
+  await device.listener({ onoff: true, dim: 0.3 });
+  await device.listener({ onoff: false });
+  await tick();
+  clock.at += 60000;
+  status(true);
+  assert.deepEqual(told, ['on'], 'counted from off, the newer command');
+});
+
+test('3.0: an older command whose sending ends after a newer one\'s changes nothing: counted from what the newer one sent', async () => {
+  for (const older of [{ acked: true }, { acked: false }, 'not sent']) {
+    const {
+      device, controller, told, clock, status,
+    } = await dimmer3();
+    status(false, ANSWER);
+    const ends = [];
+    controller.setLevel = () => new Promise((resolve, reject) => { ends.push({ resolve, reject }); });
+    await device.listener({ onoff: true, dim: 0.3 });
+    await device.listener({ onoff: false });
+    ends[1].resolve({ acked: true }); // off, acknowledged first
+    await tick();
+    clock.at += 2000;
+    if (older === 'not sent') ends[0].reject(new Error('made-up: no link'));
+    else ends[0].resolve(older);
+    await tick();
+    clock.at += 3600000;
+    status(true);
+    assert.deepEqual(told, ['on'], `counted from off; the older one: ${JSON.stringify(older)}`);
+  }
+});
+
+test('3.0: a command whose sending never ends counts as being sent for 60 s, and no longer', async () => {
+  const {
+    device, controller, told, clock, status,
+  } = await dimmer3();
+  status(true, ANSWER);
+  controller.setLevel = () => new Promise(() => {});
+  await device.listener({ dim: 0.5 });
+  await tick();
+  clock.at += 59999;
+  status(false);
+  status(true);
+  assert.deepEqual(told, [], 'still being sent');
+  clock.at += 1;
+  status(true);
+  assert.deepEqual(told, [], 'counted from here');
+  clock.at += 1000;
+  status(false);
+  assert.deepEqual(told, ['off']);
+  // A clock set back: 60 s from the new time.
+  const other = await dimmer3();
+  other.status(true, ANSWER);
+  other.controller.setLevel = () => new Promise(() => {});
+  await other.device.listener({ dim: 0.5 });
+  other.clock.at -= 3600000;
+  other.status(false);
+  other.clock.at += 59999;
+  other.status(true);
+  assert.deepEqual(other.told, []);
+  other.clock.at += 1;
+  other.status(true);
+  other.status(false);
+  assert.deepEqual(other.told, ['off']);
+});
+
+test('3.0: a command whose sending is counted as over after 60 s leaves nothing from before it to count from', async () => {
+  const never = () => new Promise(() => {});
+  // What was sent before it, with the answer to it while it is being sent.
+  const first = await dimmer3();
+  first.status(true, ANSWER);
+  await first.device.listener({ onoff: false });
+  await tick();
+  first.clock.at += 3600000;
+  first.controller.setLevel = never;
+  await first.device.listener({ dim: 0.5 });
+  await tick();
+  first.clock.at += 4000;
+  first.status(true, ANSWER);
+  first.clock.at += 60000;
+  first.status(true);
+  assert.deepEqual(first.told, [], 'not counted from what the command before it sent');
+  first.clock.at += 1000;
+  first.status(false);
+  assert.deepEqual(first.told, ['off']);
+  // The status before it, and none while it is being sent: 60 s after, and
+  // with a clock set an hour forward.
+  for (const later of [60000, 3600000]) {
+    const {
+      device, controller, told, clock, status,
+    } = await dimmer3();
+    status(false, ANSWER);
+    clock.at += 5000;
+    controller.setLevel = never;
+    await device.listener({ dim: 0.5 });
+    await tick();
+    clock.at += later;
+    status(true);
+    assert.deepEqual(told, [], `not counted from the status before the command, ${later} ms`);
+    clock.at += 1000;
+    status(false);
+    assert.deepEqual(told, ['off']);
+  }
+});
+
+test('3.0: "on" alone that the dimmer acknowledged, with no answer after it: off at the wall switch is told', async () => {
+  const {
+    device, homey, sent, told, clock, status,
+  } = await dimmer3();
+  status(false, ANSWER);
+  await device.listener({ onoff: true });
+  homey.runAll();
+  await tick();
+  assert.deepEqual(sent, [101]);
+  clock.at += 3600000;
+  status(false);
+  assert.deepEqual(told, ['off']);
+});
+
+test('3.0: a command the dimmer acknowledged, then a new link: the press on the wall switch on the new link is not told', async () => {
+  const {
+    device, controller, told, clock, status,
+  } = await dimmer3();
+  status(true, ANSWER);
+  await device.listener({ onoff: false });
+  await tick();
+  clock.at += 60000;
+  controller.link = 2;
+  status(true);
+  assert.deepEqual(told, [], 'what was sent went on another link');
+  clock.at += 1000;
+  status(false);
+  assert.deepEqual(told, ['off']);
+});
+
+test('3.0: a new controller, after the SG account is fetched anew, starts from nothing: its link 1 is not the link 1 before it', async () => {
+  for (const before of ['a status', 'a command']) {
+    const {
+      device, homey, told, clock, status,
+    } = await dimmer3();
+    status(false, ANSWER);
+    if (before === 'a command') {
+      await device.listener({ onoff: false });
+      await tick();
+    }
+    clock.at += 60000;
+    const next = Object.assign(new EventEmitter(), { start() {}, heldLink: () => 1 });
+    homey.app.sg3 = () => next;
+    await device.updateSg3();
+    const heard = (on) => next.emit('status', {
+      node: 0x0003, on, level: 25, power: on ? 1 : 0, kind: BY_ITSELF,
+    });
+    heard(true);
+    assert.deepEqual(told, [], before);
+    heard(false);
+    assert.deepEqual(told, ['off'], before);
+  }
+});
+
+test('3.0: link down, a press on the wall switch, link up: nothing is told; nor when the link is not held', async () => {
+  const {
+    controller, told, clock, status,
+  } = await dimmer3();
+  status(false, ANSWER);
+  clock.at += 60000;
+  controller.emit('connection', false);
+  controller.link = 2;
+  controller.emit('connection', true);
+  status(true, ANSWER); // asked when the link came up
+  status(true);
+  assert.deepEqual(told, []);
+  clock.at += 60000;
+  status(false);
+  assert.deepEqual(told, ['off'], 'the next press is told');
+  controller.link = null; // not held: a status read now and then
+  status(true);
+  status(false);
+  status(true);
+  assert.deepEqual(told, ['off']);
+});
+
+test('3.0: a device that is on and off only is never told of', async () => {
+  const { device, told, clock, status } = await dimmer3({ dim: false });
+  assert.equal(device._local, null);
+  status(false, ANSWER);
+  clock.at += 60000;
+  status(true);
+  status(false);
+  await device.listener({ onoff: true });
+  assert.deepEqual(told, []);
+});
+
+test('3.0: the controller gives the number of the held link, and none when no link is up or the link is not held', () => {
+  const held = (holding, bridge) => Sg3Controller.prototype.heldLink.call({ holding: () => holding, bridge });
+  assert.equal(held(true, { link: { number: 4 } }), 4);
+  assert.equal(held(false, { link: { number: 4 } }), null);
+  assert.equal(held(true, { link: null }), null);
+  assert.equal(held(true, null), null);
+  assert.equal(held(true, { link: {} }), null);
+});
+
 // ---------------------------------------------------------------- the app
 
 test('the app: a status goes to the dimmers with the number of the held link, and with none when no link is held', () => {
@@ -565,19 +1048,19 @@ test('the app: told of "on" or "off", it triggers that card for that dimmer, and
 
 // -------------------------------------------------------------- the cards
 
-test('the cards: "Turned on from the wall" and "Turned off from the wall", for the first generation dimmers, with what they need in the hint', () => {
+test('the cards: "Turned on from the wall" and "Turned off from the wall", for the dimmers of LEDDim Smart and LEDDim Smart 3.0, with which they are for and what they need in the hint', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'app.json'), 'utf8'));
   const card = (id) => manifest.flow.triggers.find((one) => one.id === id);
   const hint = {
-    en: 'Not triggered from Homey or Siri. Other control outside Homey counts as the wall switch. Requires the connection to be kept in the SG LEDDim settings.',
-    no: 'Utløses ikke fra Homey eller Siri. Annen styring utenfor Homey teller som veggbryteren. Krever at forbindelsen holdes i innstillingene til SG LEDDim.',
+    en: 'For first generation and 3.0 LEDDim Smart. Not triggered from Homey or Siri. Other control outside Homey counts as the wall switch. Requires the connection to be kept in the SG LEDDim settings.',
+    no: 'For LEDDim Smart av første generasjon og 3.0. Utløses ikke fra Homey eller Siri. Annen styring utenfor Homey teller som veggbryteren. Krever at forbindelsen holdes i innstillingene til SG LEDDim.',
   };
   assert.deepEqual(card('sg_wall_on').title, { en: 'Turned on from the wall', no: 'Slått på fra veggbryteren' });
   assert.deepEqual(card('sg_wall_off').title, { en: 'Turned off from the wall', no: 'Slått av fra veggbryteren' });
   for (const id of ['sg_wall_on', 'sg_wall_off']) {
     assert.deepEqual(card(id).hint, hint);
-    // The first generation dimmers of LEDDim Smart: they have the connection
-    // (sg_connection), the later generations in the same driver do not.
-    assert.deepEqual(card(id).args, [{ type: 'device', name: 'device', filter: 'driver_id=sg_mesh&capabilities=sg_connection' }]);
+    // The devices of the two drivers that have dim from their pairing: not
+    // a Smart Plug 3.0 or another 3.0 device that is on and off only.
+    assert.deepEqual(card(id).args, [{ type: 'device', name: 'device', filter: 'driver_id=sg_mesh|sg3_dimmer&capabilities=dim' }]);
   }
 });

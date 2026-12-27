@@ -4,14 +4,14 @@
     "no": "Slått på fra veggbryteren"
   },
   "hint": {
-    "en": "Not triggered from Homey or Siri. Other control outside Homey counts as the wall switch. Requires the connection to be kept in the SG LEDDim settings.",
-    "no": "Utløses ikke fra Homey eller Siri. Annen styring utenfor Homey teller som veggbryteren. Krever at forbindelsen holdes i innstillingene til SG LEDDim."
+    "en": "For first generation and 3.0 LEDDim Smart. Not triggered from Homey or Siri. Other control outside Homey counts as the wall switch. Requires the connection to be kept in the SG LEDDim settings.",
+    "no": "For LEDDim Smart av første generasjon og 3.0. Utløses ikke fra Homey eller Siri. Annen styring utenfor Homey teller som veggbryteren. Krever at forbindelsen holdes i innstillingene til SG LEDDim."
   },
   "args": [
     {
       "type": "device",
       "name": "device",
-      "filter": "driver_id=sg_mesh&capabilities=sg_connection"
+      "filter": "driver_id=sg_mesh|sg3_dimmer&capabilities=dim"
     }
   ]
 }
