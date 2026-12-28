@@ -660,7 +660,7 @@ test('the texts of 2026-11-07, as Trond worded them: the settings page, the pair
 
 test('the 2.10.1 changelog: Trond\'s text word for word, in Norwegian and English, right before 2.10.2; straight quotes, no dashes', () => {
   const changelogs = JSON.parse(read('.homeychangelog.json'));
-  assert.deepEqual(Object.keys(changelogs).slice(-3), ['2.10.0', '2.10.1', '2.10.2']);
+  assert.deepEqual(Object.keys(changelogs).slice(-4), ['2.10.0', '2.10.1', '2.10.2', '2.10.3']);
   assert.equal(changelogs['2.10.1'].no, 'HeatReg Smart viser nå gulvtemperaturen når termostaten bruker gulvføleren, og har ny innstilling '
     + '"Vist temperatur". LEDDim Smart Push og TW LEDDim Smart Push kan nå legges til, med av, på og dimming. HeatReg Smart 3.0 kan nå '
     + 'legges til, med av, på, måltemperatur og forhåndsinnstilling. Den trenger en LEDDim Smart 3.0 i samme hjem. Under utprøving.');
@@ -671,10 +671,10 @@ test('the 2.10.1 changelog: Trond\'s text word for word, in Norwegian and Englis
   for (const text of Object.values(changelogs['2.10.1'])) assert.doesNotMatch(text, /[“”‘’«»…–—]/);
 });
 
-test('the 2.10.2 changelog: Trond\'s text word for word, in Norwegian and English, the last entry; straight quotes, no dashes; '
-  + 'the setting\'s name as in the locales; the version the same in the manifest and the package', () => {
+test('the 2.10.2 changelog: Trond\'s text word for word, in Norwegian and English, right before 2.10.3; straight quotes, no dashes; '
+  + 'the setting\'s name as in the locales', () => {
   const changelogs = JSON.parse(read('.homeychangelog.json'));
-  assert.deepEqual(Object.keys(changelogs).slice(-2), ['2.10.1', '2.10.2']);
+  assert.deepEqual(Object.keys(changelogs).slice(-3), ['2.10.1', '2.10.2', '2.10.3']);
   assert.equal(changelogs['2.10.2'].no, 'SG-enheter etter første generasjon (unntatt 3.0): Homey holder forbindelsen lenger og gir første '
     + 'oppkobling mer tid. Dette skal gi raskere respons ved flere kommandoer etter hverandre. Under utprøving. Hvis en kommando ikke '
     + 'kommer fram, viser flisen igjen siste kjente verdi. Ny innstilling under utprøving, "Hold SG LEDDim Gen2 til 4 tilkoblet (test)": '
@@ -689,7 +689,27 @@ test('the 2.10.2 changelog: Trond\'s text word for word, in Norwegian and Englis
     const label = JSON.parse(read(`locales/${language}.json`)).settings.holdLaterBridge.label;
     assert.ok(changelogs['2.10.2'][language].includes(`"${label}"`), language);
   }
+});
+
+test('the 2.10.3 changelog: Trond\'s text word for word, in Norwegian and English, the last entry; straight quotes, no dashes; '
+  + 'the cards\' names as in the cards; the version the same in the manifest and the package', () => {
+  const changelogs = JSON.parse(read('.homeychangelog.json'));
+  assert.deepEqual(Object.keys(changelogs).slice(-2), ['2.10.2', '2.10.3']);
+  assert.equal(changelogs['2.10.3'].no, 'Nye Når-kort: "Slått på fra veggbryteren" og "Slått av fra veggbryteren", for LEDDim Smart av '
+    + 'første generasjon og 3.0. De utløses ikke fra Homey eller Siri, og krever at forbindelsen holdes i innstillingene. Flere '
+    + '3.0-produkter kan legges til: LEDDim Smart Master, Pill og Pill Micro, Smart Plug og Smart Pill ON-OFF Micro. Under utprøving. '
+    + 'De trenger en LEDDim Smart 3.0 eller 2-pol 3.0 i samme hjem.');
+  assert.equal(changelogs['2.10.3'].en, 'New When cards: "Turned on from the wall" and "Turned off from the wall", for first generation '
+    + 'and 3.0 LEDDim Smart. They are not triggered from Homey or Siri, and require the connection to be kept in the settings. More 3.0 '
+    + 'products can be added: LEDDim Smart Master, Pill and Pill Micro, Smart Plug and Smart Pill ON-OFF Micro. Currently being tested. '
+    + 'They need a LEDDim Smart 3.0 or 2-pole 3.0 in the same home.');
+  for (const text of Object.values(changelogs['2.10.3'])) assert.doesNotMatch(text, /[“”‘’«»…–—]/);
+  const triggers = JSON.parse(read('app.json')).flow.triggers;
+  for (const id of ['sg_wall_on', 'sg_wall_off']) {
+    const { title } = triggers.find((card) => card.id === id);
+    for (const language of ['en', 'no']) assert.ok(changelogs['2.10.3'][language].includes(`"${title[language]}"`), `${id} ${language}`);
+  }
   const lock = JSON.parse(read('package-lock.json'));
   assert.deepEqual([read('app.json'), read('.homeycompose/app.json'), read('package.json')].map((file) => JSON.parse(file).version)
-    .concat([lock.version, lock.packages[''].version]), ['2.10.2', '2.10.2', '2.10.2', '2.10.2', '2.10.2']);
+    .concat([lock.version, lock.packages[''].version]), ['2.10.3', '2.10.3', '2.10.3', '2.10.3', '2.10.3']);
 });

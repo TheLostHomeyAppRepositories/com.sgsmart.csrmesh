@@ -143,5 +143,9 @@
   "2.10.2": {
     "en": "SG devices after the first generation (except 3.0): Homey keeps the connection open longer and allows more time for the initial connection. This should improve response times when several commands are sent in succession. Currently being tested. If a command fails to get through, the tile shows the last known value again. New setting being tested, \"Keep SG LEDDim Gen2 to 4 connected (test)\": keeps the connection open in homes without first generation LEDDim, so changes made at the switch show at once. Off by default.",
     "no": "SG-enheter etter første generasjon (unntatt 3.0): Homey holder forbindelsen lenger og gir første oppkobling mer tid. Dette skal gi raskere respons ved flere kommandoer etter hverandre. Under utprøving. Hvis en kommando ikke kommer fram, viser flisen igjen siste kjente verdi. Ny innstilling under utprøving, \"Hold SG LEDDim Gen2 til 4 tilkoblet (test)\": holder forbindelsen oppe i hjem uten LEDDim av første generasjon, så endringer fra bryteren vises med en gang. Av som standard."
+  },
+  "2.10.3": {
+    "en": "New When cards: \"Turned on from the wall\" and \"Turned off from the wall\", for first generation and 3.0 LEDDim Smart. They are not triggered from Homey or Siri, and require the connection to be kept in the settings. More 3.0 products can be added: LEDDim Smart Master, Pill and Pill Micro, Smart Plug and Smart Pill ON-OFF Micro. Currently being tested. They need a LEDDim Smart 3.0 or 2-pole 3.0 in the same home.",
+    "no": "Nye Når-kort: \"Slått på fra veggbryteren\" og \"Slått av fra veggbryteren\", for LEDDim Smart av første generasjon og 3.0. De utløses ikke fra Homey eller Siri, og krever at forbindelsen holdes i innstillingene. Flere 3.0-produkter kan legges til: LEDDim Smart Master, Pill og Pill Micro, Smart Plug og Smart Pill ON-OFF Micro. Under utprøving. De trenger en LEDDim Smart 3.0 eller 2-pol 3.0 i samme hjem."
   }
 }
