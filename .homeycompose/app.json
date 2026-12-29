@@ -1,6 +1,6 @@
 {
   "id": "com.sgsmart.csrmesh",
-  "version": "2.10.3",
+  "version": "2.10.4",
   "compatibility": ">=12.2.0",
   "sdk": 3,
   "platforms": [
