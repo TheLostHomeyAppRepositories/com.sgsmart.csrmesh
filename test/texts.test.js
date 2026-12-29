@@ -232,7 +232,7 @@ test('no text asks for other SG devices named @ND: only the first generation LED
     din: ', også DIN 1000 og TW: under utprøving.',
     push: ', også TW: av, på og dimming. Under utprøving.',
     plug: ', Smart Socket og Smart DIN 3600: under utprøving.',
-    thermostat: ': temperaturene, ønsket temperatur, av og på og forhåndsinnstillingen i Homey.',
+    thermostat: ': temperaturene, ønsket temperatur, av og på og forhåndsinnstillingen i Homey. Under utprøving.',
     sg3: ': LEDDim Smart 3.0 og HeatReg Smart 3.0 er testet og fungerer. LEDDim Smart 2-pol, Master, Pill og Pill Micro 3.0, Smart Plug 3.0 og Smart Pill ON-OFF Micro 3.0 er under utprøving. Alle krever innlogging med SG-kontoen og, bortsett fra LEDDim Smart og 2-pol, en av de to i samme hjem. Andre 3.0-produkter støttes ikke ennå.',
     other: 'Andre SG-enheter, som Floor og Pill DALI, støttes ikke ennå.',
     report: 'Fungerer ikke alt som det skal? Meld fra i forumtråden.',
@@ -244,7 +244,7 @@ test('no text asks for other SG devices named @ND: only the first generation LED
     din: ', including DIN 1000 and TW: being tested.',
     push: ', including TW: on, off and dimming. Being tested.',
     plug: ', Smart Socket and Smart DIN 3600: being tested.',
-    thermostat: ': the temperatures, the target temperature, on and off and the preset in Homey.',
+    thermostat: ': the temperatures, the target temperature, on and off and the preset in Homey. Being tested.',
     sg3: ': LEDDim Smart 3.0 and HeatReg Smart 3.0 have been tested and work. LEDDim Smart 2-pole, Master, Pill and Pill Micro 3.0, Smart Plug 3.0 and Smart Pill ON-OFF Micro 3.0 are being tested. All require login with your SG account and, except LEDDim Smart and 2-pole, one of those two in the same home. Other 3.0 products are not supported yet.',
     other: 'Other SG devices, such as Floor and Pill DALI, are not supported yet.',
     report: 'Something not working? Report it in the forum thread.',
@@ -266,9 +266,36 @@ test('no text asks for other SG devices named @ND: only the first generation LED
   // worded the store texts (2026-11-08), without URLs; LEDDim Smart DIN and
   // Smart DIN 3600 added (2026-11-09); HeatReg Smart 3.0 with the tested, and
   // the other 3.0 products that can be added with those being tested
-  // (2026-12-27).
-  assert.match(read('README.txt'), /The first generation \(@NDxxxx\), LEDDim Smart 3\.0 and HeatReg Smart 3\.0 have been tested and work\. LEDDim Smart generations 2 to 4, LEDDim Smart Pill, LEDDim Smart DIN, LEDDim Smart Push, Smart Plug, Smart Socket, Smart DIN 3600, HeatReg Smart, LEDDim Smart 2-pole, Master, Pill and Pill Micro 3\.0, Smart Plug 3\.0 and Smart Pill ON-OFF Micro 3\.0 are being tested\./);
-  assert.match(read('README.no.txt'), /Første generasjon \(@NDxxxx\), LEDDim Smart 3\.0 og HeatReg Smart 3\.0 er testet og virker\. LEDDim Smart generasjon 2 til 4, LEDDim Smart Pill, LEDDim Smart DIN, LEDDim Smart Push, Smart Plug, Smart Socket, Smart DIN 3600, HeatReg Smart, LEDDim Smart 2-pol, Master, Pill og Pill Micro 3\.0, Smart Plug 3\.0 og Smart Pill ON-OFF Micro 3\.0 er under utprøving\./);
+  // (2026-12-27). Shorter (Trond 2026-12-29): the tested ones by name, and
+  // the rest in the list in the app's settings. Each file is the two
+  // paragraphs and nothing else, with no line break inside a paragraph.
+  assert.equal(read('README.txt'), 'Control SG Smart directly via Bluetooth with Homey Pro. First generation LEDDim Smart, LEDDim Smart 3.0 '
+    + 'and HeatReg Smart 3.0 have been tested and work. Other models are being tested, and the full list is in the app settings. The '
+    + 'app is unofficial and not made or supported by SG.\n\n'
+    + 'Set up the devices in the SG app first. Then add them to Homey. Log in with your SG account in the SG LEDDim settings to fetch the '
+    + 'network password and device names. 3.0 devices require login. Your SG password is not stored.\n');
+  assert.equal(read('README.no.txt'), 'Styr SG Smart direkte via Bluetooth med Homey Pro. LEDDim Smart av første generasjon, LEDDim Smart '
+    + '3.0 og HeatReg Smart 3.0 er testet og virker. Andre modeller er under utprøving, og hele listen står i innstillingene til appen. '
+    + 'Appen er uoffisiell og ikke laget eller støttet av SG.\n\n'
+    + 'Sett opp enhetene i SG-appen først. Legg dem så til i Homey. Logg inn med SG-kontoen i innstillingene til SG LEDDim for å hente '
+    + 'nettverkspassord og enhetsnavn. 3.0-enheter krever innlogging. SG-passordet lagres ikke.\n');
+  // The list in the settings has every model that left the store texts: by
+  // name in the page, or in the text of its point.
+  for (const [language, locale] of [['en', en], ['no', no]]) {
+    const list = page.slice(page.indexOf('settings.otherDevice.title'), page.indexOf('settings.otherDevice.report'))
+      .replace(/<span data-i18n="settings\.otherDevice\.(\w+)">[^<]*<\/span>/g, (all, key) => locale.settings.otherDevice[key])
+      .replace(/<[^>]+>/g, ' ');
+    const models = ['@NDxxxx', 'LEDDim Smart Pill', 'LEDDim Smart DIN', 'LEDDim Smart Push', 'Smart Socket', 'Smart DIN 3600',
+      'LEDDim Smart 3.0', 'HeatReg Smart 3.0', 'Master, Pill', 'Pill Micro 3.0', 'Smart Plug 3.0',
+      'Smart Pill ON-OFF Micro 3.0', language === 'en' ? 'Later generations' : 'Senere generasjoner',
+      language === 'en' ? 'LEDDim Smart 2-pole, Master' : 'LEDDim Smart 2-pol, Master'];
+    for (const model of models) assert.ok(list.includes(model), `${language}: ${model} in the list in the settings`);
+    // The two whose 3.0 product has the same name with "3.0" after it: the
+    // name without it.
+    for (const model of ['Smart Plug', 'HeatReg Smart']) {
+      assert.match(list, new RegExp(`${model}(?! 3\\.0)`), `${language}: ${model} in the list in the settings`);
+    }
+  }
   assert.doesNotMatch(read('README.txt') + read('README.no.txt'), /https?:|www\./, 'no URLs');
   // README.md, the row of HeatReg Smart 3.0: tested, as the other texts say,
   // with the preset from Homey still assumed (Trond 2026-12-27).
@@ -286,8 +313,8 @@ test('no text asks for other SG devices named @ND: only the first generation LED
       assert.ok(!text.includes(name), `${file}: ${name} not in the store text`);
     }
   }
-  assert.match(read('README.txt'), /The app is unofficial and not made or supported by SG\. Share your experiences in the forum thread\.\n\n/);
-  assert.match(read('README.no.txt'), /Appen er uoffisiell og ikke laget eller støttet av SG\. Del erfaringer i forumtråden\.\n\n/);
+  assert.match(read('README.txt'), /The app is unofficial and not made or supported by SG\.\n\n/);
+  assert.match(read('README.no.txt'), /Appen er uoffisiell og ikke laget eller støttet av SG\.\n\n/);
   assert.doesNotMatch(read('README.txt') + read('README.no.txt'), /https?:\/\//);
   assert.match(setup, /Add a \*\*LEDDim Smart\*\* device/);
   assert.match(setup, /added as \*\*LEDDim Smart Pill\*\*/);

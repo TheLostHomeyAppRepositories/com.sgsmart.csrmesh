@@ -567,9 +567,10 @@ test('the texts: the SG password is not stored, the passphrase hint and the stor
   const hint = JSON.parse(read('.homeycompose/drivers/settings/network.json')).children.find((s) => s.id === 'passphrase').hint;
   assert.match(hint.en, /Log in with your SG account in the SG LEDDim settings to fetch the network password\.$/);
   assert.match(hint.no, /Logg inn med SG-kontoen i innstillingene til SG LEDDim for å hente nettverkspassordet\.$/);
-  // The store texts as Trond worded them for 2.8.0 (2026-11-08).
-  assert.ok(read('README.txt').includes('Set up the devices in the SG app first. Then add them to Homey. Log in with your SG account in the SG LEDDim settings to fetch the network password and device names. LEDDim Smart 3.0 requires login. Your SG password is not stored.'));
-  assert.ok(read('README.no.txt').includes('Sett opp enhetene i SG-appen først. Legg dem så til i Homey. Logg inn med SG-kontoen i innstillingene til SG LEDDim for å hente nettverkspassord og enhetsnavn. LEDDim Smart 3.0 krever innlogging. SG-passordet lagres ikke.'));
+  // The store texts as Trond worded them for 2.8.0 (2026-11-08); every 3.0
+  // device requires the login (2026-12-29).
+  assert.ok(read('README.txt').includes('Set up the devices in the SG app first. Then add them to Homey. Log in with your SG account in the SG LEDDim settings to fetch the network password and device names. 3.0 devices require login. Your SG password is not stored.'));
+  assert.ok(read('README.no.txt').includes('Sett opp enhetene i SG-appen først. Legg dem så til i Homey. Logg inn med SG-kontoen i innstillingene til SG LEDDim for å hente nettverkspassord og enhetsnavn. 3.0-enheter krever innlogging. SG-passordet lagres ikke.'));
   assert.equal(en.pair.guide.passwordAccount, "If Homey can't find the devices or they don't respond, log in with your SG account in the SG LEDDim settings.");
   assert.equal(no.pair.guide.passwordAccount, 'Finner ikke Homey enhetene, eller svarer de ikke? Logg inn med SG-kontoen i innstillingene til SG LEDDim.');
   // "enhet" after 1, "enheter" after any other number (the account summary,
