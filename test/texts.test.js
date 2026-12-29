@@ -357,6 +357,8 @@ test('driver names (2.5.0): the choices when adding a device, the same in app.js
     sg_plug: { en: 'Smart Plug and Smart Socket', no: 'Smart Plug og Smart Socket' },
     sg_thermostat: { en: 'HeatReg Smart', no: 'HeatReg Smart' },
     sg3_dimmer: { en: 'LEDDim Smart 3.0', no: 'LEDDim Smart 3.0' },
+    sg3_pill: { en: 'LEDDim Smart Pill 3.0', no: 'LEDDim Smart Pill 3.0' },
+    sg3_plug: { en: 'Smart Plug 3.0', no: 'Smart Plug 3.0' },
     sg3_thermostat: { en: 'HeatReg Smart 3.0', no: 'HeatReg Smart 3.0' },
   };
   for (const [driver, name] of Object.entries(names)) {
@@ -416,12 +418,25 @@ test('where other products go (pair.found): what was not found, what was, and wh
   assert.equal(f.en.noPillButDimmer, 'No LEDDim Smart Pill found, but found __products__. Go back and select "LEDDim Smart" to add them.');
   assert.equal(`${f.no.noDimmer} ${f.no.notYet}`, 'Fant ingen dreiedimmere. Fant __products__, som ikke kan legges til ennå.');
   assert.equal(`${f.en.noDimmer} ${f.en.notYet}`, 'No rotary dimmers found. Found __products__, which cannot be added yet.');
-  assert.equal(`${f.no.noPill} ${f.no.notYet}`, 'Fant ingen LEDDim Smart Pill. Fant __products__, som ikke kan legges til ennå.');
-  assert.equal(`${f.en.noPill} ${f.en.notYet}`, 'No LEDDim Smart Pill found. Found __products__, which cannot be added yet.');
+  // Nothing found of a product that has a 3.0 driver too: the text says
+  // which to choose with 3.0, by that driver's name.
+  assert.equal(f.no.noPill, 'Fant ingen LEDDim Smart Pill. Har du 3.0, velg "LEDDim Smart Pill 3.0" i stedet.');
+  assert.equal(f.en.noPill, 'No LEDDim Smart Pill found. If you have 3.0, select "LEDDim Smart Pill 3.0" instead.');
+  assert.equal(f.no.noPlug, 'Fant ingen Smart Plug eller Smart Socket. Har du 3.0, velg "Smart Plug 3.0" i stedet.');
+  assert.equal(f.en.noPlug, 'No Smart Plug or Smart Socket found. If you have 3.0, select "Smart Plug 3.0" instead.');
+  assert.equal(f.no.noThermostat, 'Fant ingen HeatReg Smart. Har du 3.0, velg "HeatReg Smart 3.0" i stedet.');
+  assert.equal(f.en.noThermostat, 'No HeatReg Smart found. If you have 3.0, select "HeatReg Smart 3.0" instead.');
+  assert.equal(`${f.no.noPill} ${f.no.notYet}`,
+    'Fant ingen LEDDim Smart Pill. Har du 3.0, velg "LEDDim Smart Pill 3.0" i stedet. Fant __products__, som ikke kan legges til ennå.');
+  assert.equal(`${f.en.noPill} ${f.en.notYet}`,
+    'No LEDDim Smart Pill found. If you have 3.0, select "LEDDim Smart Pill 3.0" instead. Found __products__, which cannot be added yet.');
   const name = (driver) => JSON.parse(read(`drivers/${driver}/driver.compose.json`)).name;
   for (const language of ['en', 'no']) {
     assert.ok(f[language].noDimmerButPill.includes(`"${name('sg_pill')[language]}"`), language);
     assert.ok(f[language].noPillButDimmer.includes(`"${name('sg_mesh')[language]}"`), language);
+    for (const [key, driver] of [['noPill', 'sg3_pill'], ['noPlug', 'sg3_plug'], ['noThermostat', 'sg3_thermostat']]) {
+      assert.ok(f[language][key].includes(`"${name(driver)[language]}"`), `${key} ${language}`);
+    }
   }
 });
 
@@ -438,9 +453,13 @@ test('every pair text the drivers and their views use is there in both languages
   const steps = [...sources.matchAll(/data-step="([A-Za-z]+)"/g)].map((m) => `pair.guide.${m[1]}`);
   const durations = guideDurations().map((key) => `pair.guide.${key}`);
   // LEDDim Smart 3.0 and HeatReg Smart 3.0 name their texts in full
-  // (pair.sg3Guide, pair.sg3, pair.sg3ThermostatGuide, pair.sg3Thermostat).
+  // (pair.sg3Guide, pair.sg3, pair.sg3ThermostatGuide, pair.sg3Thermostat),
+  // and so do LEDDim Smart Pill 3.0 and Smart Plug 3.0 (pair.sg3OtherGuide,
+  // pair.sg3Other).
   const sg3 = ['drivers/sg3_dimmer/driver.js', 'drivers/sg3_dimmer/pair/guide.html',
-    'drivers/sg3_thermostat/driver.js', 'drivers/sg3_thermostat/pair/guide.html'].map(read).join('\n');
+    'drivers/sg3_thermostat/driver.js', 'drivers/sg3_thermostat/pair/guide.html',
+    'drivers/sg3_pill/driver.js', 'drivers/sg3_pill/pair/guide.html',
+    'drivers/sg3_plug/driver.js', 'drivers/sg3_plug/pair/guide.html'].map(read).join('\n');
   const used = [...new Set([...`${sources}\n${sg3}`.matchAll(/['"](pair(?:\.[A-Za-z0-9]+)+)['"]/g)].map((m) => m[1]).concat(steps, durations))];
   assert.ok(used.length >= 15, `${used.length} keys`);
   const leaves = (o, p) => Object.entries(o).flatMap(([k, v]) => (typeof v === 'object' ? leaves(v, `${p}${k}.`) : [`${p}${k}`]));

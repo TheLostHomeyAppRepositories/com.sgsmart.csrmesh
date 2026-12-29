@@ -11,7 +11,7 @@
     {
       "type": "device",
       "name": "device",
-      "filter": "driver_id=sg_mesh|sg3_dimmer&capabilities=dim"
+      "filter": "driver_id=sg_mesh|sg3_dimmer|sg3_pill&capabilities=dim"
     }
   ]
 }

@@ -1048,7 +1048,7 @@ test('the app: told of "on" or "off", it triggers that card for that dimmer, and
 
 // -------------------------------------------------------------- the cards
 
-test('the cards: "Turned on from the wall" and "Turned off from the wall", for the dimmers of LEDDim Smart and LEDDim Smart 3.0, with which they are for and what they need in the hint', () => {
+test('the cards: "Turned on from the wall" and "Turned off from the wall", for the dimmers of LEDDim Smart, LEDDim Smart 3.0 and LEDDim Smart Pill 3.0, with which they are for and what they need in the hint', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'app.json'), 'utf8'));
   const card = (id) => manifest.flow.triggers.find((one) => one.id === id);
   const hint = {
@@ -1059,8 +1059,9 @@ test('the cards: "Turned on from the wall" and "Turned off from the wall", for t
   assert.deepEqual(card('sg_wall_off').title, { en: 'Turned off from the wall', no: 'Slått av fra veggbryteren' });
   for (const id of ['sg_wall_on', 'sg_wall_off']) {
     assert.deepEqual(card(id).hint, hint);
-    // The devices of the two drivers that have dim from their pairing: not
-    // a Smart Plug 3.0 or another 3.0 device that is on and off only.
-    assert.deepEqual(card(id).args, [{ type: 'device', name: 'device', filter: 'driver_id=sg_mesh|sg3_dimmer&capabilities=dim' }]);
+    // The devices of the three drivers that have dim from their pairing:
+    // not a Smart Plug 3.0 (its driver is not among them), nor a Smart Pill
+    // ON-OFF Micro 3.0 or another 3.0 device that is on and off only.
+    assert.deepEqual(card(id).args, [{ type: 'device', name: 'device', filter: 'driver_id=sg_mesh|sg3_dimmer|sg3_pill&capabilities=dim' }]);
   }
 });

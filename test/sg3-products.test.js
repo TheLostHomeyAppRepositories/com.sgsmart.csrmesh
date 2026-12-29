@@ -1,9 +1,11 @@
 'use strict';
 
-// More SG Smart 3.0 products in LEDDim Smart 3.0 (drivers/sg3_dimmer): three
-// dimmers (LEDDim Smart Master 3.0, LEDDim Smart Pill 3.0 and LEDDim Smart
-// Pill Micro 3.0) and three that are on and off only (Smart Plug 3.0 and the
-// two Smart Pill ON-OFF Micro 3.0), listed without dim. All are set and read
+// More SG Smart 3.0 products: three dimmers (LEDDim Smart Master 3.0 in
+// LEDDim Smart 3.0, drivers/sg3_dimmer; LEDDim Smart Pill 3.0 and LEDDim
+// Smart Pill Micro 3.0 in LEDDim Smart Pill 3.0, drivers/sg3_pill) and three
+// that are on and off only, listed without dim (the two Smart Pill ON-OFF
+// Micro 3.0 in drivers/sg3_pill, Smart Plug 3.0 in drivers/sg3_plug). The
+// drivers' own tests are in test/sg3-types.test.js. All are set and read
 // as LEDDim Smart 3.0, and none may carry Homey's link: assumed, not tried
 // with a device. Made-up home key, names and addresses; the specification's
 // sample network key.
@@ -22,7 +24,7 @@ const SG3Device = require('../lib/SG3Device');
 const { SgAccount } = require('../lib/account');
 const { SG3_PRODUCTS, sg3CanBeBridge } = require('../lib/sgProducts');
 
-const { sg3PairingDevices } = SG3Device;
+const { sg3PairingDevices, sg3Listing } = SG3Device;
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const HOME_KEY = '0a1b2c3d4e5f';
@@ -32,19 +34,22 @@ const ON_WAIT_MS = 800;
 const LEVEL_ON = 101;
 
 const DIMMERS = { 3023: 'LEDDim Smart Master 3.0', 3026: 'LEDDim Smart Pill 3.0', 3007: 'LEDDim Smart Pill Micro 3.0' };
+const DRIVER = {
+  3023: 'sg3_dimmer', 3026: 'sg3_pill', 3007: 'sg3_pill', 3002: 'sg3_plug', 3014: 'sg3_pill', 3016: 'sg3_pill',
+};
 const ON_OFF = { 3002: 'Smart Plug 3.0', 3014: 'Smart Pill ON-OFF Micro PF 3.0', 3016: 'Smart Pill ON-OFF Micro 3.0' };
 const SIGNAL = ['measure_signal_strength', 'sg_connection'];
 
-test('the new 3.0 types: three dimmers and three that are on and off only, all in LEDDim Smart 3.0, none a bridge', () => {
+test('the new 3.0 types: three dimmers and three that are on and off only, each in its driver, none a bridge', () => {
   for (const [type, name] of Object.entries(DIMMERS)) {
-    assert.deepEqual(SG3_PRODUCTS[type], { name, driver: 'sg3_dimmer', bridge: false }, type);
+    assert.deepEqual(SG3_PRODUCTS[type], { name, driver: DRIVER[type], bridge: false }, type);
   }
   assert.deepEqual(SG3_PRODUCTS[3002], {
-    name: 'Smart Plug 3.0', driver: 'sg3_dimmer', bridge: false, onOffOnly: true, deviceClass: 'socket',
+    name: 'Smart Plug 3.0', driver: 'sg3_plug', bridge: false, onOffOnly: true, deviceClass: 'socket',
   });
   for (const type of [3014, 3016]) {
     assert.deepEqual(SG3_PRODUCTS[type], {
-      name: ON_OFF[type], driver: 'sg3_dimmer', bridge: false, onOffOnly: true,
+      name: ON_OFF[type], driver: 'sg3_pill', bridge: false, onOffOnly: true,
     }, String(type));
   }
   for (const type of [...Object.keys(DIMMERS), ...Object.keys(ON_OFF)]) assert.equal(sg3CanBeBridge(Number(type)), false, type);
@@ -57,7 +62,7 @@ test('the new 3.0 types: three dimmers and three that are on and off only, all i
 
 const account = (devices) => ({ fetched: () => true, sg3Network: () => ({ homeKey: HOME_KEY, netKey: NET_KEY, devices }) });
 
-test('the list: the new dimmers with onoff and dim, the on and off ones without dim; named by the product when the account has no name', () => {
+test('the list: the new dimmers with onoff and dim, the on and off ones without dim, each in the list of its driver; named by the product when the account has no name', () => {
   const devices = [
     { meshId: 0x0003, type: 3080, name: 'Made-up stue' },
     { meshId: 0x0004, type: 3023, name: null },
@@ -68,18 +73,22 @@ test('the list: the new dimmers with onoff and dim, the on and off ones without 
     { meshId: 0x0009, type: 3016, name: null },
     { meshId: 0x5a01, type: 3021, name: 'Made-up bad' }, // HeatReg Smart 3.0: its own driver
   ];
-  const listed = sg3PairingDevices(account(devices), new Set());
-  assert.deepEqual(listed.devices.map((device) => [device.name, device.store.sg3Type, device.capabilities]), [
+  const lists = [sg3PairingDevices(account(devices), new Set()), sg3PairingDevices(account(devices), new Set(), [], sg3Listing('sg3_pill')),
+    sg3PairingDevices(account(devices), new Set(), [], sg3Listing('sg3_plug'))];
+  const shown = (listed) => listed.devices.map((device) => [device.name, device.store.sg3Type, device.capabilities]);
+  assert.deepEqual(shown(lists[0]), [
     ['Made-up stue', 3080, ['onoff', 'dim', ...SIGNAL]],
     ['LEDDim Smart Master 3.0 0004', 3023, ['onoff', 'dim', ...SIGNAL]],
+  ]);
+  assert.deepEqual(shown(lists[1]), [
     ['Made-up pille', 3026, ['onoff', 'dim', ...SIGNAL]],
     ['LEDDim Smart Pill Micro 3.0 0006', 3007, ['onoff', 'dim', ...SIGNAL]],
-    ['Smart Plug 3.0 0007', 3002, ['onoff', ...SIGNAL]],
     ['Made-up vifte', 3014, ['onoff', ...SIGNAL]],
     ['Smart Pill ON-OFF Micro 3.0 0009', 3016, ['onoff', ...SIGNAL]],
   ]);
-  assert.equal(listed.inAccount, 7);
-  for (const device of listed.devices) {
+  assert.deepEqual(shown(lists[2]), [['Smart Plug 3.0 0007', 3002, ['onoff', ...SIGNAL]]]);
+  assert.deepEqual(lists.map((listed) => listed.inAccount), [2, 4, 1]);
+  for (const device of lists.flatMap((listed) => listed.devices)) {
     assert.deepEqual(device.capabilitiesOptions, { measure_signal_strength: { title: { en: 'Signal to Homey', no: 'Signal til Homey' } } });
   }
 });
@@ -281,9 +290,49 @@ test('the type from the SG account never turns a dimmer into an on and off devic
   assert.equal(dimmers.device.getStoreValue('sg3Type'), 3023);
 });
 
-test('README.md names the new products in the row of LEDDim Smart 3.0, as experimental', () => {
-  const row = read('README.md').split('\n').find((line) => line.startsWith('| `sg3_dimmer`'));
-  for (const name of [...Object.values(DIMMERS), ...Object.values(ON_OFF)]) assert.ok(row.includes(name), name);
-  assert.match(row, /experimental/);
-  assert.match(row, /LEDDim Smart 3\.0 \(tested\)/);
+test('the type from the SG account is never HeatReg Smart 3.0: an address a thermostat has taken since leaves the type as it was', async () => {
+  // Those with dim: nothing else stops the type. (One that is on and off
+  // only is stopped by its lack of dim too.)
+  for (const type of [3080, 3023, 3026]) {
+    const one = await device({ type, dim: true, accountDevices: [{ meshId: 0x0007, type: 3021, name: null }] });
+    assert.equal(one.device.getStoreValue('sg3Type'), type, String(type));
+    assert.ok(!one.device.logs.some((line) => line.startsWith('type from the SG account')), one.device.logs.join('\n'));
+  }
+  // Between the three drivers of this device it is taken, as before they
+  // were three: a Pill with dim that is a rotary dimmer in the account.
+  const pill = await device({ type: 3026, dim: true, accountDevices: [{ meshId: 0x0007, type: 3080, name: null }] });
+  assert.equal(pill.device.getStoreValue('sg3Type'), 3080);
+});
+
+test('README.md has a row for each of the three drivers with its products, the new ones as experimental, and names the new drivers in the setup', () => {
+  const readme = read('README.md');
+  const row = (driver) => readme.split('\n').find((line) => line.startsWith(`| \`${driver}\``));
+  const rows = {
+    sg3_dimmer: ['LEDDim Smart 3.0 (tested)', 'LEDDim Smart 2-pole 3.0 (experimental)', 'LEDDim Smart Master 3.0'],
+    sg3_pill: ['LEDDim Smart Pill 3.0', 'LEDDim Smart Pill Micro 3.0', 'Smart Pill ON-OFF Micro PF 3.0', 'Smart Pill ON-OFF Micro 3.0'],
+    sg3_plug: ['Smart Plug 3.0'],
+  };
+  const names = [...Object.values(DIMMERS), ...Object.values(ON_OFF)];
+  for (const [driver, products] of Object.entries(rows)) {
+    const text = row(driver);
+    assert.ok(text, `a row for ${driver}`);
+    const { name } = JSON.parse(read(`drivers/${driver}/driver.compose.json`));
+    assert.ok(text.startsWith(`| \`${driver}\`: ${name.en} |`), driver);
+    for (const product of products) assert.ok(text.includes(product), product);
+    // No product of another of the three drivers in the row.
+    for (const other of names.filter((one) => !products.some((product) => product.startsWith(one)))) {
+      assert.ok(!text.replace(/LEDDim Smart 3\.0 or 2-pole 3\.0/g, '').includes(other), `${driver}: ${other}`);
+    }
+    assert.match(text, /experimental, not tried with a device/, driver);
+    assert.match(text, /LEDDim Smart 3\.0 or 2-pole 3\.0 in the same home for the link/, driver);
+    assert.match(text, /Needs the login with your SG account\./, driver);
+  }
+  // Every product of the three drivers is in a row.
+  for (const product of names) assert.ok(Object.values(rows).flat().some((one) => one.startsWith(product)), product);
+  assert.match(row('sg3_pill'), /`onoff` and `dim`, the ON-OFF Pills `onoff`/);
+  assert.match(row('sg3_plug'), /\| `onoff`; signal to Homey and link \|$/);
+  assert.doesNotMatch(row('sg3_dimmer'), /Pill|Plug/);
+  // The setup says which driver to choose for each.
+  const setup = readme.replace(/\s+/g, ' ');
+  for (const driver of ['LEDDim Smart 3.0', 'LEDDim Smart Pill 3.0', 'Smart Plug 3.0']) assert.ok(setup.includes(`as **${driver}**`), driver);
 });

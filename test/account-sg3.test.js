@@ -65,9 +65,11 @@ async function fetchedApp(homes) {
   return app;
 }
 
-test('the 3.0 types this build adds: HeatReg Smart 3.0, in its own driver, never a bridge; every other one in LEDDim Smart 3.0 (test/sg3-products.test.js)', () => {
+test('the 3.0 types this build adds: HeatReg Smart 3.0, in its own driver, never a bridge; the Pills and the plug in theirs, the rotary dimmers in LEDDim Smart 3.0 (test/sg3-products.test.js)', () => {
   assert.deepEqual(Object.keys(SG3_PRODUCTS), ['3002', '3007', '3014', '3016', '3021', '3023', '3026', '3080', '3081']);
-  assert.deepEqual(Object.entries(SG3_PRODUCTS).filter(([, product]) => product.driver !== 'sg3_dimmer').map(([type]) => type), ['3021']);
+  assert.deepEqual(Object.fromEntries(Object.entries(SG3_PRODUCTS).map(([type, product]) => [type, product.driver])), {
+    3002: 'sg3_plug', 3007: 'sg3_pill', 3014: 'sg3_pill', 3016: 'sg3_pill', 3021: 'sg3_thermostat', 3023: 'sg3_dimmer', 3026: 'sg3_pill', 3080: 'sg3_dimmer', 3081: 'sg3_dimmer',
+  });
   assert.deepEqual(SG3_PRODUCTS[3021], { name: 'HeatReg Smart 3.0', driver: 'sg3_thermostat', bridge: false });
 });
 

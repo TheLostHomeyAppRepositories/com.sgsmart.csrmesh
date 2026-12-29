@@ -229,7 +229,7 @@
           {
             "type": "device",
             "name": "device",
-            "filter": "driver_id=sg_mesh|sg3_dimmer&capabilities=dim"
+            "filter": "driver_id=sg_mesh|sg3_dimmer|sg3_pill&capabilities=dim"
           }
         ],
         "id": "sg_wall_off"
@@ -247,7 +247,7 @@
           {
             "type": "device",
             "name": "device",
-            "filter": "driver_id=sg_mesh|sg3_dimmer&capabilities=dim"
+            "filter": "driver_id=sg_mesh|sg3_dimmer|sg3_pill&capabilities=dim"
           }
         ],
         "id": "sg_wall_on"
@@ -616,6 +616,117 @@
         }
       ],
       "id": "sg3_dimmer"
+    },
+    {
+      "name": {
+        "en": "LEDDim Smart Pill 3.0",
+        "no": "LEDDim Smart Pill 3.0"
+      },
+      "class": "light",
+      "capabilities": [
+        "onoff",
+        "dim",
+        "measure_signal_strength",
+        "sg_connection"
+      ],
+      "capabilitiesOptions": {
+        "measure_signal_strength": {
+          "title": {
+            "en": "Signal to Homey",
+            "no": "Signal til Homey"
+          }
+        }
+      },
+      "platforms": [
+        "local"
+      ],
+      "connectivity": [
+        "ble"
+      ],
+      "images": {
+        "small": "/drivers/sg3_pill/assets/images/small.png",
+        "large": "/drivers/sg3_pill/assets/images/large.png",
+        "xlarge": "/drivers/sg3_pill/assets/images/xlarge.png"
+      },
+      "pair": [
+        {
+          "id": "guide",
+          "options": {
+            "product": "LEDDim Smart Pill 3.0"
+          },
+          "navigation": {
+            "next": "list_devices"
+          }
+        },
+        {
+          "id": "list_devices",
+          "template": "list_devices",
+          "navigation": {
+            "prev": "guide",
+            "next": "add_devices"
+          }
+        },
+        {
+          "id": "add_devices",
+          "template": "add_devices"
+        }
+      ],
+      "id": "sg3_pill"
+    },
+    {
+      "name": {
+        "en": "Smart Plug 3.0",
+        "no": "Smart Plug 3.0"
+      },
+      "class": "socket",
+      "capabilities": [
+        "onoff",
+        "measure_signal_strength",
+        "sg_connection"
+      ],
+      "capabilitiesOptions": {
+        "measure_signal_strength": {
+          "title": {
+            "en": "Signal to Homey",
+            "no": "Signal til Homey"
+          }
+        }
+      },
+      "platforms": [
+        "local"
+      ],
+      "connectivity": [
+        "ble"
+      ],
+      "images": {
+        "small": "/drivers/sg3_plug/assets/images/small.png",
+        "large": "/drivers/sg3_plug/assets/images/large.png",
+        "xlarge": "/drivers/sg3_plug/assets/images/xlarge.png"
+      },
+      "pair": [
+        {
+          "id": "guide",
+          "options": {
+            "product": "Smart Plug 3.0"
+          },
+          "navigation": {
+            "next": "list_devices"
+          }
+        },
+        {
+          "id": "list_devices",
+          "template": "list_devices",
+          "navigation": {
+            "prev": "guide",
+            "next": "add_devices"
+          }
+        },
+        {
+          "id": "add_devices",
+          "template": "add_devices"
+        }
+      ],
+      "id": "sg3_plug"
     },
     {
       "name": {

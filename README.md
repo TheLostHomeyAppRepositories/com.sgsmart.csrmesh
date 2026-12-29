@@ -22,7 +22,9 @@ SG.
 | `sg_push`: LEDDim Smart Push | LEDDim Smart Push (`@MK`) and TW LEDDim Smart Push (`@MU`, `@SK`, `@GK`). Found by the same search; experimental, not tried with a device. On, off and the level, not the colour temperature. | `onoff`, `dim` |
 | `sg_plug`: Smart Plug and Smart Socket | Smart Plug (`@GP`), Smart Socket (`@GB`) and Smart DIN 3600 (`@GM`). Found by the same search; experimental. Flow cards to turn it off in, or on for, a number of minutes, to cancel that countdown, and to check or react when it runs or is done; Homey counts the minutes, not the plug. Smart Plug `@MP` and `@SP` are recalled by SG and are not offered; one added before shows a warning and can still be turned off. | `onoff` |
 | `sg_thermostat`: HeatReg Smart | HeatReg Smart (`@MT`, `@ST`). Found by the same search; experimental. Shows the room and floor temperature, the set point, the preset, heating, the open window function, the floor limit and faults. With "Control from Homey" on (the default) Homey can set it on and off, the set point and the preset. | `target_temperature`, `measure_temperature`, the floor temperature, `onoff`, `thermostat_mode`, preset, heating, `measure_power`, `alarm_problem`, open window, floor limit |
-| `sg3_dimmer`: LEDDim Smart 3.0 | LEDDim Smart 3.0 (tested) and LEDDim Smart 2-pole 3.0 (experimental). Also LEDDim Smart Master 3.0, LEDDim Smart Pill 3.0, LEDDim Smart Pill Micro 3.0, Smart Plug 3.0, Smart Pill ON-OFF Micro PF 3.0 and Smart Pill ON-OFF Micro 3.0: experimental, not tried with a device, and they need a LEDDim Smart 3.0 or 2-pole 3.0 in the same home for the link. Needs the login with your SG account. | `onoff` and `dim`, Smart Plug 3.0 and the ON-OFF Pills `onoff`; signal to Homey and link |
+| `sg3_dimmer`: LEDDim Smart 3.0 | LEDDim Smart 3.0 (tested) and LEDDim Smart 2-pole 3.0 (experimental). Also LEDDim Smart Master 3.0: experimental, not tried with a device, and it needs a LEDDim Smart 3.0 or 2-pole 3.0 in the same home for the link. Needs the login with your SG account. | `onoff` and `dim`; signal to Homey and link |
+| `sg3_pill`: LEDDim Smart Pill 3.0 | LEDDim Smart Pill 3.0, LEDDim Smart Pill Micro 3.0, Smart Pill ON-OFF Micro PF 3.0 and Smart Pill ON-OFF Micro 3.0: experimental, not tried with a device, and they need a LEDDim Smart 3.0 or 2-pole 3.0 in the same home for the link. Needs the login with your SG account. | `onoff` and `dim`, the ON-OFF Pills `onoff`; signal to Homey and link |
+| `sg3_plug`: Smart Plug 3.0 | Smart Plug 3.0: experimental, not tried with a device, and it needs a LEDDim Smart 3.0 or 2-pole 3.0 in the same home for the link. Needs the login with your SG account. | `onoff`; signal to Homey and link |
 | `sg3_thermostat`: HeatReg Smart 3.0 | HeatReg Smart 3.0: the temperatures, the set point, the preset, on and off, heating, the open window function, the floor limit and faults, as the thermostat sends them. Homey can set it on and off and the set point (tried), and the preset (assumed, not tried). Needs the login with your SG account, and a LEDDim Smart 3.0 in Homey for the link. | `target_temperature`, `measure_temperature`, the floor and room temperature, `onoff`, `thermostat_mode`, preset, heating, `measure_power`, `alarm_problem`, open window, floor limit, signal to Homey and link |
 
 Other SG products, such as Floor and Pill DALI, are found and logged, but
@@ -52,9 +54,10 @@ same time.
 3. A LEDDim Smart of a later generation is added the same way, and is listed
    as `LEDDim Smart 3C4D`. A Pill is added as **LEDDim Smart Pill**, a DIN
    dimmer as **LEDDim Smart DIN**, Smart Plug, Smart Socket and Smart DIN 3600
-   as **Smart Plug and Smart Socket**, a thermostat as **HeatReg Smart**, and
-   LEDDim Smart 3.0 as **LEDDim Smart 3.0**. A device of another product is
-   named in the list with the one to choose instead. Their support is
+   as **Smart Plug and Smart Socket**, a thermostat as **HeatReg Smart**,
+   LEDDim Smart 3.0 as **LEDDim Smart 3.0**, a 3.0 Pill as **LEDDim Smart Pill
+   3.0**, and Smart Plug 3.0 as **Smart Plug 3.0**. A device of another product
+   is named in the list with the one to choose instead. Their support is
    experimental.
 4. Optional, and required for SG Smart 3.0: log in with your SG account in the
    app settings, under **SG account**. The app fetches the network password,

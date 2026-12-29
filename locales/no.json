@@ -16,12 +16,12 @@
     "found": {
       "noDimmer": "Fant ingen dreiedimmere.",
       "noDimmerButPill": "Fant ingen dreiedimmere, men fant __products__. Gå tilbake og velg \"LEDDim Smart Pill\" for å legge dem til.",
-      "noPill": "Fant ingen LEDDim Smart Pill.",
+      "noPill": "Fant ingen LEDDim Smart Pill. Har du 3.0, velg \"LEDDim Smart Pill 3.0\" i stedet.",
       "noPillButDimmer": "Fant ingen LEDDim Smart Pill, men fant __products__. Gå tilbake og velg \"LEDDim Smart\" for å legge dem til.",
       "noDin": "Fant ingen LEDDim Smart DIN.",
       "noPush": "Fant ingen LEDDim Smart Push.",
-      "noPlug": "Fant ingen Smart Plug eller Smart Socket.",
-      "noThermostat": "Fant ingen HeatReg Smart.",
+      "noPlug": "Fant ingen Smart Plug eller Smart Socket. Har du 3.0, velg \"Smart Plug 3.0\" i stedet.",
+      "noThermostat": "Fant ingen HeatReg Smart. Har du 3.0, velg \"HeatReg Smart 3.0\" i stedet.",
       "notYet": "Fant __products__, som ikke kan legges til ennå.",
       "recalled": "Fant en Smart Plug som SG har tilbakekalt. Den kan ikke legges til. Les mer: https://www.sg-as.com/no/no/support/tilbakekalling-av-sg-smart-plug",
       "goToDimmer": "Fant __products__. Gå tilbake og velg \"LEDDim Smart\" for å legge til.",
@@ -77,6 +77,16 @@
       "addFirst": "Legg til termostaten i SG-appen først.",
       "near": "Ha Homey nær SG Smart 3.0-enhetene. Søket tar rundt 10 sekunder.",
       "dimmer": "Homey hører termostaten gjennom en LEDDim Smart 3.0 i samme hjem. Legg til dimmeren i Homey først."
+    },
+    "sg3Other": {
+      "none": "Fant ingen __product__ i SG-kontoen. Legg den til i SG-appen, og trykk \"Hent på nytt\" i innstillingene til SG LEDDim.",
+      "allAdded": "Alle __product__ som ble funnet, er allerede lagt til.",
+      "needsDimmer": "__product__ trenger en LEDDim Smart 3.0 eller 2-pol 3.0 i samme hjem. Legg til en i SG-appen, og trykk \"Hent på nytt\" i innstillingene til SG LEDDim."
+    },
+    "sg3OtherGuide": {
+      "addFirst": "Legg til enheten i SG-appen først.",
+      "near": "Ha Homey nær SG Smart 3.0-enhetene. Søket tar rundt 10 sekunder.",
+      "dimmer": "Den trenger en LEDDim Smart 3.0 eller 2-pol 3.0 i samme hjem."
     }
   },
   "settings": {

@@ -16,12 +16,12 @@
     "found": {
       "noDimmer": "No rotary dimmers found.",
       "noDimmerButPill": "No rotary dimmers found, but found __products__. Go back and select \"LEDDim Smart Pill\" to add them.",
-      "noPill": "No LEDDim Smart Pill found.",
+      "noPill": "No LEDDim Smart Pill found. If you have 3.0, select \"LEDDim Smart Pill 3.0\" instead.",
       "noPillButDimmer": "No LEDDim Smart Pill found, but found __products__. Go back and select \"LEDDim Smart\" to add them.",
       "noDin": "No LEDDim Smart DIN found.",
       "noPush": "No LEDDim Smart Push found.",
-      "noPlug": "No Smart Plug or Smart Socket found.",
-      "noThermostat": "No HeatReg Smart found.",
+      "noPlug": "No Smart Plug or Smart Socket found. If you have 3.0, select \"Smart Plug 3.0\" instead.",
+      "noThermostat": "No HeatReg Smart found. If you have 3.0, select \"HeatReg Smart 3.0\" instead.",
       "notYet": "Found __products__, which cannot be added yet.",
       "recalled": "Found a Smart Plug recalled by SG. It cannot be added. Read more: https://www.sg-as.com/no/no/support/tilbakekalling-av-sg-smart-plug",
       "goToDimmer": "Found __products__. Go back and select \"LEDDim Smart\" to add them.",
@@ -77,6 +77,16 @@
       "addFirst": "Add the thermostat in the SG app first.",
       "near": "Keep Homey close to the SG Smart 3.0 devices. The search takes about 10 seconds.",
       "dimmer": "Homey hears the thermostat through a LEDDim Smart 3.0 in the same home. Add the dimmer in Homey first."
+    },
+    "sg3Other": {
+      "none": "No __product__ found in the SG account. Add it in the SG app, then tap \"Fetch again\" in the SG LEDDim settings.",
+      "allAdded": "All __product__ devices found have already been added.",
+      "needsDimmer": "__product__ needs a LEDDim Smart 3.0 or 2-pole 3.0 in the same home. Add one in the SG app, then tap \"Fetch again\" in the SG LEDDim settings."
+    },
+    "sg3OtherGuide": {
+      "addFirst": "Add the device in the SG app first.",
+      "near": "Keep Homey close to the SG Smart 3.0 devices. The search takes about 10 seconds.",
+      "dimmer": "It needs a LEDDim Smart 3.0 or 2-pole 3.0 in the same home."
     }
   },
   "settings": {
